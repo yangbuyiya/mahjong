@@ -1,6 +1,6 @@
 {
   "name": "sichuan-mahjong",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -12,7 +12,8 @@
     "test:browser": "node scripts/browser-check.js",
     "test:voice": "node scripts/voice-check.js",
     "test:interaction": "node scripts/interaction-check.js",
-    "test:round": "node scripts/round-check.js"
+    "test:round": "node scripts/round-check.js",
+    "test:bots": "node scripts/bot-check.js"
   },
   "dependencies": {
     "three": "^0.187.0",

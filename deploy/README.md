@@ -8,17 +8,17 @@
 
    | 服务器输出 | 电脑上的打包命令 | 只上传这个文件 |
    | --- | --- | --- |
-   | `x86_64` | `.\deploy\pack.cmd` | `mahjong-1.2.0-amd64.run` |
-   | `aarch64` | `.\deploy\pack.cmd --arch arm64` | `mahjong-1.2.0-arm64.run` |
+   | `x86_64` | `.\deploy\pack.cmd` | `mahjong-1.3.0-amd64.run` |
+   | `aarch64` | `.\deploy\pack.cmd --arch arm64` | `mahjong-1.3.0-arm64.run` |
 
 2. **在服务器的上传目录执行**。使用有 Docker 权限的账号。下例是 x86_64，ARM 服务器把文件名中的 `amd64` 换成 `arm64`。
 
    ```bash
-   bash mahjong-1.2.0-amd64.run
+   bash mahjong-1.3.0-amd64.run
    curl -fsS http://127.0.0.1:13000/healthz
    ```
 
-   返回 `{"ok":true}` 表示服务已响应。安装前只想核对内嵌镜像是否完整，可以执行 `bash mahjong-1.2.0-amd64.run --check`，不会调用 Docker。
+   返回 `{"ok":true}` 表示服务已响应。安装前只想核对内嵌镜像是否完整，可以执行 `bash mahjong-1.3.0-amd64.run --check`，不会调用 Docker。
 
 3. **首次接入域名**。把 [nginx-location.conf](nginx-location.conf) 中的 `location /` 放进麻将独立域名的 HTTPS `server` 块，替换原来的同名段。保留自己的证书和域名，执行 `sudo nginx -t && sudo nginx -s reload`。手机关闭 Wi-Fi 后打开 `https://你的域名/`，创建房间并邀请异地朋友入桌。无需对公网开放 13000。
 
@@ -50,8 +50,8 @@
 # 一次打两种架构
 .\deploy\pack.cmd --arch all
 
-# 仅用本机缓存，把新版标记为 1.2.1
-.\deploy\pack.cmd 1.2.1 --offline
+# 仅用本机缓存，把新版标记为 1.3.1
+.\deploy\pack.cmd 1.3.1 --offline
 ```
 
 默认版本取自 `package.json`。更新时保留上一份 `.run`，将新包上传并用 Bash 执行。若要回退，再执行旧包。**更新会清空内存中的牌局、排队和积分，请等空桌再操作。** 脚本遇到其他方式创建的同名 `mahjong` 容器会停止，不会替换它。
@@ -59,7 +59,7 @@
 | `release/` 中的文件 | 如何使用 |
 | --- | --- |
 | `mahjong-版本-架构.run` | 推荐上传的单文件包，用 `bash` 执行。 |
-| `mahjong-amd64.tar.gz`、`mahjong-arm64.tar.gz` | 单独的 Docker 镜像。手动部署时按架构选一个，执行 `docker load -i mahjong-amd64.tar.gz` 后再执行 `bash run.sh --local 1.2.0`。版本须与打包时一致。 |
+| `mahjong-amd64.tar.gz`、`mahjong-arm64.tar.gz` | 单独的 Docker 镜像。手动部署时按架构选一个，执行 `docker load -i mahjong-amd64.tar.gz` 后再执行 `bash run.sh --local 1.3.0`。版本须与打包时一致。 |
 | `mahjong-images.sha256` | 对应上述镜像归档的 SHA-256 清单，供 `push.sh --archive` 校验。 |
 | `mahjong.zip`、`mahjong.tar.gz` | 另行发布的项目源码包。用于开发或 Compose 部署，不能交给 `docker load`。 |
 

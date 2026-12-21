@@ -1,5 +1,26 @@
 # OpenSpec 验证报告
 
+## 1.3.0 好友房机器人补位
+
+变更 [add-friend-room-bots](../openspec/changes/add-friend-room-bots/proposal.md) 采用 `spec-driven`。核对了[需求场景](../openspec/changes/add-friend-room-bots/specs/friend-room-bots/spec.md)、[技术设计](../openspec/changes/add-friend-room-bots/design.md)、[任务](../openspec/changes/add-friend-room-bots/tasks.md)和[验收记录](verification.md)。
+
+| 维度 | 核验结果 |
+| --- | --- |
+| 完整性 | 7/7 项任务，4 项新增需求。两份变更均通过严格校验 |
+| 正确性 | 4/4 项需求、10/10 个场景在本机有验证证据 |
+| 一致性 | 服务端校验角色与局号，按实时空位一次发牌，复用电脑行动策略，延续真人全员准备和原房号机制 |
+
+| 需求 | 实现位置 | 验收证据 |
+| --- | --- | --- |
+| 好友房房主 | `server/rooms.js:134,232,245–263,377–385` | `test/network.test.js:566–632` 断线保座、优先移交、旧房主先重进、超时和销房 |
+| 按确认时的空位补齐 | `server/rooms.js:265–279`、`public/app.js:81–121,192–200,233–237` | `test/network.test.js:633–712` 进房顺序、模式隔离、三种玩法与权限，`scripts/bot-check.js:92–128` 多视口确认与取消 |
+| 原桌保留补位电脑 | `server/rooms.js:301–332`、`public/table.js:74–104` | `test/network.test.js:679–749` 仅真人准备、代打清理，`scripts/bot-check.js:61–82,130–146` 两局保留电脑 |
+| 局间等朋友 | `server/rooms.js:280–288,316–332`、`public/app.js:225` | `test/network.test.js:679–749` 取消与过期请求，`scripts/bot-check.js:148–168` 用原链接加入第三局 |
+
+本次核验未发现阻断项、警告或未覆盖的补位场景。浏览器验证使用不同尺寸的 Chrome 会话。实体手机、异地网络与真实 Docker 部署仍需按目标环境验收。
+
+## 初版及 1.2.0 托管与续局
+
 变更 `add-sichuan-mahjong`，流程 `spec-driven`。依据 [提案](../openspec/changes/add-sichuan-mahjong/proposal.md)、[设计](../openspec/changes/add-sichuan-mahjong/design.md)、[任务](../openspec/changes/add-sichuan-mahjong/tasks.md) 和 5 份增量规格。原始项目为空，本次没有删除或重命名需求。
 
 | 维度 | 核验结果 |
@@ -8,7 +29,7 @@
 | 正确性 | 19/19 项可追踪。36 个场景中，33 个有本机完整验证。异地好友邀请、CentOS 公网部署和复用现有反向代理仍需在目标环境验收 |
 | 一致性 | 三队列、服务端判定、单实例、同源连接、两套主题、3D 与兼容画布均符合设计。未见显著编码模式偏差 |
 
-## 需求、实现和证据
+### 需求、实现和证据
 
 核心逻辑与测试位置列于下表，早期版本的行号仅供定位。测试命令与实测截图见[验收记录](verification.md)。
 
@@ -34,7 +55,7 @@
 | 主动托管 | `server/rooms.js` 的 `setTrustee`、`autoAt`、`advance` 和 `public/table.js` 的 `controls` | `test/network.test.js` 的托管、接管及重连测试，`scripts/round-check.js` 的开关、时限和手动定缺检查 |
 | 原桌续局 | `server/rooms.js` 的 `afterGame`、`continueTable` 和 `public/table.js` 的 `result` | `test/network.test.js` 的两类房间续局、过期命令和补位测试，以及 `scripts/round-check.js` 的四端两局验收 |
 
-## 核验结论
+### 核验结论
 
 未发现阻断性代码缺失或与已确认设计冲突之处。保留两项环境验证提醒。
 

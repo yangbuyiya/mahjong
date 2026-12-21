@@ -9,6 +9,12 @@
   background:linear-gradient(#ffe8a8,#f5b34e);border-color:#fff0c4;color:#603c12
 }
 .seat .auto-label {font-size:inherit;color:#ffd273}
+.host-name::before,.rank-host {
+  font-size:.77em;color:#51360e;background:#f9d889;border-radius:.3em;
+  padding:.05em .27em;margin-right:.32em;letter-spacing:0;vertical-align:.08em
+}
+.host-name::before {content:"房主"}
+#results [data-do=waitFriends] {color:var(--jade);font-weight:700}
 #results .social-results {width:min(92vw,455px);padding:26px}
 #results .social-results h2 {margin-bottom:8px}
 #results .social-results p {font-size:14px}

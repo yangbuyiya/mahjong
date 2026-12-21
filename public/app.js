@@ -1,6 +1,6 @@
 import { $, esc, icon, play, dialog, toast, audioButton } from './ui.js'
 import { updateTable, clearTable, tableClick, tick } from './table.js'
-import { variants, choose, selector, variant, regionalRules } from './themes.js'
+import { variants, choose, selector, variant, regionalRules, onlineRules } from './themes.js'
 import { toggleMusic, resumeMusic } from './music.js'
 import { hearTable, resetVoice, toggleVoice } from './voice.js'
 import { interact, hearInteraction, clearInteractions } from './interactions.js'
@@ -78,14 +78,27 @@ function join(code='') {
     <input id="code" name="code" value="${esc(code)}" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" required autocomplete="off" placeholder="000000">
     <div class="warning" role="alert"></div><button class="jade">进入房间</button>`, 'join')
 }
+function canFill(s) {
+  return s.screen==='room' && s.mode==='private' && s.hostSeat===s.seat &&
+    s.players.length>=2 && s.players.length<4 && s.players.every(p=>p.online)
+}
+function fillSummary(s) {
+  return `当前 ${s.players.length} 位真人，将补入 ${4-s.players.length} 名电脑。`
+}
 function waiting(s) {
   const queue = s.screen==='queue'
+  const fill = canFill(s)
+  if ($('#modal').open && $('#fill-summary')) {
+    if (fill) $('#fill-summary').textContent=fillSummary(s)
+    else $('#modal').close()
+  }
   if (queue && state?.screen!=='queue') queueStart=Date.now()
   const slots = Array.from({length:4},(_,i)=>{
     const player=s.players?.[i]
     const occupied=queue ? i<s.count : !!player
     const me=queue ? i===0 : i===s.seat
-    return `<div class="slot"><span class="face ${me?'panda':occupied?'seated':''}">${me?'':occupied?icon('player'):'+'}</span>
+    return `<div class="slot"><span class="face ${me?'panda':occupied?'seated':''}">${me?'':occupied?icon('player'):'+'}
+      ${s.hostSeat===i?'<span class="host-badge">房主</span>':''}</span>
       <strong>${me?'我':player?esc(player.name):occupied?'牌友':'等待中'}</strong>
       ${player && !player.online?'<small>离线</small>':''}</div>`
   }).join('')
@@ -96,10 +109,15 @@ function waiting(s) {
     <p>${queue?'正在寻找真人牌友':s.round>1?'第 '+s.round+' 局 · 等待新牌友加入原房间':'房间号'}</p>
     <div class="digits" id="digits">${queue?'00:00':s.code}</div>
     <div class="slots">${slots}</div>
-    <p>${queue?s.count:s.players.length} / 4 人 · ${queue?'匹配到四人自动开局':'四人在线自动开局'}</p>
+    <p>${queue?s.count:s.players.length} / 4 人 · ${queue?'匹配到四人自动开局':s.players.some(p=>!p.online)?'等待牌友重连':
+      s.players.length===1?'两人起可邀请电脑':fill?'四人到齐自动开局':'房主可补齐或等满四人'}</p>
     ${queue?'':`<input class="invite" readonly value="${esc(invite)}" aria-label="邀请链接"><small>${local?'当前地址适用于同一局域网':'将链接发给朋友，打开即可加入'}</small>
-      <button class="jade" data-do="copy">${icon('copy')}复制邀请链接</button>`}
-    <button class="${queue?'ivory':'minor'}" data-do="${queue?'cancel':'leave'}">${queue?'取消匹配':'离开房间'}</button>
+      <div class="room-actions">
+        <button class="${fill?'ivory':'jade'}" data-do="copy">${icon('copy')}复制邀请链接</button>
+        ${fill?`<button class="jade" data-do="fillBots">${icon('bot')}补齐并开局</button>`:''}
+        <button class="minor" data-do="leave">离开房间</button>
+      </div>`}
+    ${queue?'<button class="ivory" data-do="cancel">取消匹配</button>':''}
   </div>`
 }
 function render(s) {
@@ -137,7 +155,7 @@ const rules=`<article>
   <p>平胡 1 分，碰碰胡 2 分，七对 4 分，清一色再乘 4。自摸时其他未胡者每家多付 1 分，点炮由出牌者独付。暗杠每家 2 分，补杠每家 1 分，直杠由出牌者付 2 分。已胡玩家不参与后续支付。</p>
   <p>本桌不查叫、不查花猪、不退税，过胡不锁。积分只在本局有效。</p>
   <h3>联机与托管</h3>
-  <p>好友房满四人开局。全球匹配在当前服务器内只匹配真人。练习由三名电脑陪打。超时自动代打，掉线后请在 90 秒内用原标签页重连。主动离桌后无法恢复。</p>
+  ${onlineRules}
 </article>`
 document.addEventListener('click', async e=>{
   const button=e.target.closest('button')
@@ -171,6 +189,15 @@ document.addEventListener('click', async e=>{
       break
     case 'close': $('#modal').close();break
     case 'join': join();break
+    case 'fillBots':
+      if (canFill(state)) dialog('补齐并开局',`
+        <p id="fill-summary" aria-live="polite">${fillSummary(state)}</p>
+        <p>按确认时的空位补齐，开局后需等下局再邀请。</p>
+        <div class="pair">
+          <button type="button" class="ivory" data-do="close">继续等人</button>
+          <button type="submit" class="jade">确认开局</button>
+        </div>`,'fillBots')
+      break
     case 'copy': {
       const input=$('.invite')
       input.select()
@@ -195,7 +222,7 @@ document.addEventListener('click', async e=>{
     case 'again':
       send('again',{code:state.code,round:state.round,ready:!state.players[state.seat].nextReady})
       break
-    case 'rematch': send('rematch',{code:state.code,round:state.round});break
+    case 'waitFriends': case 'rematch': send(action,{code:state.code,round:state.round});break
     default:
       if(state?.game && action) tableClick(button, move=>send('act',{id:state.id,action:move}))
   }
@@ -203,6 +230,11 @@ document.addEventListener('click', async e=>{
 $('#modal').addEventListener('submit', e=>{
   e.preventDefault()
   const form=e.target, info=Object.fromEntries(new FormData(form))
+  if(form.dataset.action==='fillBots') {
+    if(canFill(state)) send('fillBots',{code:state.code,round:state.round})
+    $('#modal').close()
+    return
+  }
   if(form.dataset.action) send(form.dataset.action,info)
 })
 $('#modal').addEventListener('click', e=>{

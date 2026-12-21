@@ -18,6 +18,11 @@ function online(p) {
   return p.bot || p.ws?.readyState === WebSocket.OPEN
 }
 
+function computers(variant, count, filler = false) {
+  const names = variant === 'sichuan' ? ['青城', '锦里', '峨眉'] : ['岳麓', '湘江', '橘洲']
+  return names.slice(0, count).map(name => ({ name, bot: true, filler }))
+}
+
 function sameRound(room, msg) {
   // Older first-hand clients only supplied the code. Never accept an unversioned
   // command after the room is reused for another hand.
@@ -122,8 +127,13 @@ export class Rooms {
     const seat = room.players.indexOf(p)
     const players = room.players.map(m => ({
       name: m.name, bot: m.bot, online: online(m), trustee: !!m.trustee, nextReady: !!m.nextReady,
+      ...(m.filler && { filler: true }),
     }))
     const base = { ...common, mode: room.mode, variant: room.variant, code: room.code, round: room.round, players, seat }
+    if (room.mode === 'private') {
+      base.hostSeat = room.players.indexOf(room.host)
+      base.waitFriends = !!room.waitFriends
+    }
     if (!room.game) return send(p.ws, { ...base, screen: 'room' })
     // Never serialize room.game or a session. The engine builds an individual projection.
     const game = view(room.game, seat)
@@ -149,6 +159,9 @@ export class Rooms {
       case 'again':
       case 'rematch':
         return this.afterGame(p, msg)
+      case 'fillBots':
+      case 'waitFriends':
+        return this.hostAction(p, msg)
       case 'trustee':
         return this.setTrustee(p, msg)
       case 'act':
@@ -201,8 +214,7 @@ export class Rooms {
     if (!queue) return error(p.ws, '不支持该麻将玩法')
     let players = [p]
     if (mode === 'practice') {
-      const names = variant === 'sichuan' ? ['青城', '锦里', '峨眉'] : ['岳麓', '湘江', '橘洲']
-      for (const name of names) players.push({ name, bot: true })
+      players.push(...computers(variant, 3))
     } else if (mode === 'match') {
       // Remove sockets already closing even if their close event has not run.
       const { waiting } = queue
@@ -217,6 +229,7 @@ export class Rooms {
       code = String(randomInt(100000, 1000000))
     } while (this.rooms.has(code) || players.some(m => m.previousCode === code))
     const room = { code, mode, variant, players: [], round: 1 }
+    if (mode === 'private') room.host = p
     this.rooms.set(code, room)
     this.enter(room, players)
   }
@@ -238,12 +251,39 @@ export class Rooms {
     p.trustee = p.nextReady = false
     if (room.game) room.players[seat] = { name: p.name, bot: true }
     else room.players.splice(seat, 1)
+    room.waitFriends = false
+    if (room.host === p) room.host = null
+    room.successors?.delete(p)
     if (room.players.every(m => m.bot)) {
       clearTimeout(room.timer)
       this.rooms.delete(room.code)
     } else {
       this.refresh(room)
     }
+  }
+
+  hostAction(p, msg) {
+    const room = p.room
+    if (room?.mode !== 'private' || room.host !== p) return error(p.ws, '仅好友房房主可操作')
+    // These commands carry only type, code and round. Count seats here, after
+    // any joins that arrived while the host's confirmation dialog was open.
+    if (msg.code !== room.code || msg.round !== room.round || Object.keys(msg).length !== 3) {
+      return error(p.ws, '房间操作无效或已过期')
+    }
+    if (msg.type === 'fillBots') {
+      const count = room.players.length
+      if (room.game || count < 2 || count > 3 || !room.players.every(online)) {
+        return error(p.ws, '需有两到三位真人全部在线并等待开局')
+      }
+      return this.enter(room, computers(room.variant, 4 - count, true))
+    }
+    if (room.game?.phase !== 'over' || !room.players.some(m => m.filler) ||
+        room.players.some(m => m.bot && !m.filler)) {
+      return error(p.ws, '只能在有补位电脑的好友桌结算时等朋友')
+    }
+    room.waitFriends = true
+    p.nextReady = true
+    this.refresh(room)
   }
 
   setTrustee(p, msg) {
@@ -273,6 +313,7 @@ export class Rooms {
     }
     if (room.mode === 'match' && room.players.some(m => m.bot)) return error(p.ws, '有人已离桌，请重新匹配')
     p.nextReady = msg.ready ?? true
+    if (room.host === p && !p.nextReady) room.waitFriends = false
     this.refresh(room)
   }
 
@@ -280,10 +321,10 @@ export class Rooms {
     const humans = room.players.filter(m => !m.bot)
     if (!humans.length || !humans.every(m => m.nextReady && online(m))) return
     if (room.mode === 'match' && humans.length !== 4) return
-    // Keep the previous result visible until everyone remaining has agreed.
-    // If a friend left, their stand-in only plays out that hand. Reopen the
-    // same code for real replacements before dealing again.
-    room.players = humans
+    // A stand-in only plays out that hand. Invited bots stay unless the
+    // host wants to invite friends or a human left the table.
+    if (room.waitFriends || room.players.some(m => m.bot && !m.filler)) room.players = humans
+    room.waitFriends = false
     for (const p of humans) p.nextReady = false
     room.round++
     room.game = null
@@ -334,6 +375,13 @@ export class Rooms {
   }
 
   refresh(room) {
+    // Keep the host during reconnect grace. If everyone left behind is
+    // offline, a new arrival must not jump ahead of those returning players.
+    if (room.mode === 'private' && !room.host) {
+      if (!room.successors?.size) room.successors = new Set(room.players.filter(m => !m.bot))
+      room.host = room.players.find(m => room.successors.has(m) && online(m))
+      if (room.host) room.successors = null
+    }
     if (room.game?.phase === 'over' && room.mode !== 'practice') this.continueTable(room)
     if (!room.game && room.players.length === 4 && room.players.every(online)) {
       room.game = createGame(room.variant)

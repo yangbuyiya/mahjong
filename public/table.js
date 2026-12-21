@@ -14,10 +14,12 @@ function seats(){
     const turn=g.phase==='turn' && g.turn===i
     const badge=data.won?'已胡':data.ready?'已选':turn?'出牌':''
     const label=i===seat?'牌桌互动':'向'+esc(p.name)+'送道具'
-    return `<button type="button" class="seat pos${(i-seat+4)%4} ${turn?'turn':''}" data-do="interact" data-seat="${i}" title="${label}" aria-label="${winds[i]}家 ${esc(p.name)}，${label}">
+    const host=i===state.hostSeat
+    const computer=p.filler||state.mode==='practice'?'电脑':'代打'
+    return `<button type="button" class="seat pos${(i-seat+4)%4} ${turn?'turn':''}" data-do="interact" data-seat="${i}" title="${label}" aria-label="${winds[i]}家 ${host?'房主':p.bot?computer:''}${esc(p.name)}，${label}">
       <span class="wind">${winds[i]}${i===0?'<em>庄</em>':''}</span>
-      <span class="person"><strong>${esc(p.name)}</strong>
-      <span>${!p.online?'离线 ':p.bot?'电脑 ':p.trustee?'<span class="auto-label">托管 </span>':seat===i?'我 ':''}<b>${pts(data.score)}</b> 分
+      <span class="person"><strong class="${host?'host-name':''}">${esc(p.name)}</strong>
+      <span>${!p.online?'离线 ':p.bot?computer+' ':p.trustee?'<span class="auto-label">托管 </span>':seat===i?'我 ':''}<b>${pts(data.score)}</b> 分
       ${data.lack!==null?'<i>缺'+suits[data.lack]+'</i>':''}</span></span>
       ${i===seat?'<span class="chat-icon">'+icon('chat')+'互动</span>':''}${badge?'<small>'+badge+'</small>':''}
     </button>`
@@ -70,29 +72,33 @@ function controls(){
   $('#controls').innerHTML=`<span class="hint">${text}</span><div class="actions">${buttons}</div>`
 }
 function result(){
-  const {game:g,mode,seat,players,round,code}=state
+  const {game:g,mode,seat,players,round,code,hostSeat,waitFriends}=state
   const practice=mode==='practice', match=mode==='match'
   const ready=players[seat].nextReady
-  const missing=players.some(p=>p.bot)
-  const count=players.filter(p=>p.nextReady && p.online).length
+  const missing=players.some(p=>p.bot && !p.filler)
+  const mixed=players.some(p=>p.filler)
+  const humans=players.filter(p=>!p.bot)
+  const count=humans.filter(p=>p.nextReady && p.online).length
   const status=missing ? (match?'牌友已离桌，可重新匹配':'有人离桌，准备后原房补位')
-    : players.some(p=>!p.online)?'等待牌友重连':'准备下一局'
-  const playerStatus=p=>p.bot?'已离桌':!p.online?'离线':p.nextReady?'已准备':'未准备'
+    : waitFriends?'等朋友，准备后电脑腾位'
+    : humans.some(p=>!p.online)?'等待牌友重连':mixed?'下一局保留电脑':'准备下一局'
+  const playerStatus=p=>p.filler?'电脑':p.bot?'已离桌':!p.online?'离线':p.nextReady?'已准备':'未准备'
   const ranks=players.map((p,i)=>({...p,i,...g.players[i]})).sort((a,b)=>b.score-a.score)
   $('#results').innerHTML=`<div class="panel ${practice?'':'social-results'}">
     <h2>${practice?'本局':'第 '+round+' 局'}结算</h2>
     <p>${mode==='private'?code+' · ':''}${variants[state.variant].label} · ${esc(g.reason||'牌局结束')}</p>
     ${g.birds?.length?`<p class="birds">${state.variant==='changsha'?'扎鸟':'抓鸟'} · ${g.birds.map(tileName).join('、')}</p>`:''}
     ${ranks.map(p=>`<div class="rank ${p.i===seat?'me':''}"><span>${winds[p.i]}</span>
-      <strong>${esc(p.name)}${p.i===seat?'（我）':''}</strong>
+      <strong>${p.i===hostSeat?'<span class="rank-host">房主</span>':''}${esc(p.name)}${p.i===seat?'（我）':''}</strong>
       <span>${p.won?'已胡':'未胡'}</span><b>${pts(p.score)}</b>
       ${practice?'':'<span class="ready-state '+(p.nextReady&&p.online?'confirmed':'')+'">'+playerStatus(p)+'</span>'}
     </div>`).join('')}
     <div class="round-links">
       <button class="minor" data-do="log">查看本局记录 ${icon('next')}</button>
+      ${mixed&&!missing&&hostSeat===seat&&!waitFriends?`<button class="minor" data-do="waitFriends" title="准备并在全员准备后腾出电脑座位">${icon('player')}等朋友</button>`:''}
       ${match&&!missing?'<button class="minor" data-do="rematch">重新匹配 '+icon('swap')+'</button>':''}
     </div>
-    ${practice?'':`<div class="next-status" role="status">${status}${match&&missing?'':' · '+count+' / 4'}</div>`}
+    ${practice?'':`<div class="next-status" role="status">${status}${match&&missing?'':' · 真人 '+count+' / '+humans.length}</div>`}
     <div class="pair"><button class="ivory" data-do="leave">返回大厅</button>
     ${match&&missing?'<button class="jade" data-do="rematch">重新匹配</button>':
       `<button class="jade" data-do="again" aria-pressed="${!!ready}">${practice?'再练一局':ready?'取消准备':'下一局'}</button>`}

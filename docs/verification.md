@@ -4,7 +4,8 @@ Windows 上使用 Node.js 26.13.0、Chrome 和独立 WebSocket 会话验证。�
 
 | 验收内容 | 结果 |
 | --- | --- |
-| 规则与联机 | 47 项测试通过。四川 50 局，长沙和红中各 25 局，逐动作校验牌数和净分守恒。验证吃碰优先、多人胡、抢杠、癞子与鸟牌计分 |
+| 规则与联机 | 56 项测试通过。四川 50 局，长沙和红中各 25 局，逐动作校验牌数和净分守恒。验证吃碰优先、多人胡、抢杠、癞子与鸟牌计分 |
+| 好友房补位 | 三种玩法均通过两位真人加两名电脑的联机测试。另测房主移交、断线重连、重复请求和真人匹配隔离。执行 `npm run test:bots -- --screenshots`，在 Chrome 中验证 568×320 横屏、320×568 竖屏和电脑等待室，确认前第三位朋友入座时补位数从 2 变 1。三位真人加一名电脑完成两局，房主选「等朋友」后，第四位真人经原链接开第三局 |
 | 主动托管和续局 | `npm run test:round -- --screenshots` 通过。四个独立 Chrome 触屏会话在同一房间连续完成两局。房主使用 WebGL，另三位使用兼容画布。验证切换托管不延时、刷新后接管、取消准备、四人准备后房号座位和玩法不变。第二局重新计分、恢复手动 |
 | 续局边界 | 服务端实测好友房及匹配桌原桌续局、离线重连、超时与主动离桌后原号补位、重新匹配。旧局的托管、离桌、牌局互动和出牌请求都被拒绝 |
 | 自动报牌 | `npm run test:voice` 在 Chrome 手机视口执行，40 段声音均有有效波形。使用固定牌序验证先后打出两张一万、碰、过、静音打二万、刷新重连、自摸和语音开关 |
@@ -21,19 +22,21 @@ Windows 上使用 Node.js 26.13.0、Chrome 和独立 WebSocket 会话验证。�
 
 ## 已有 Nginx 的单容器方案
 
-- 两个 Linux 离线包分别针对 amd64 和 arm64。按 Node 24 官方镜像层与锁定的生产依赖组装，crane 校验通过。校验了架构、镜像清单和入口，两个应用层一致。取出应用层后在 Windows 的 Node.js 中运行全部 47 项测试通过。
+- 1.3.0 两个 Linux 离线包分别针对 amd64 和 arm64。按 Node 24 官方镜像层与锁定的生产依赖组装，crane 校验通过。校验了架构、镜像清单和入口，两个应用层一致。取出应用层后在 Windows 的 Node.js 中运行全部 56 项测试通过。
 - 已用 `.\deploy\pack.cmd --arch all --offline` 从本机缓存生成两个单文件包。各包内嵌的镜像摘要与对应归档及清单一致。检查了 [deploy 目录说明](../deploy/README.md) 的 13 个文件和本地链接。
 - 在项目根目录用 Git Bash 执行下面两条命令。模拟 Docker 和主机架构，两份正式包各通过 5 项检查，覆盖仅校验、离线安装、架构不符、损坏包校验和损坏包安装。首次安装只使用本地镜像，异常路径均在调用 Docker 前退出。
 
   ```bash
-  bash scripts/test-offline.sh release/mahjong-1.2.0-amd64.run
-  bash scripts/test-offline.sh release/mahjong-1.2.0-arm64.run
+  bash scripts/test-offline.sh release/mahjong-1.3.0-amd64.run
+  bash scripts/test-offline.sh release/mahjong-1.3.0-arm64.run
   ```
 
-- 通过 Git Bash 在本地回环测试仓库完成 amd64 的离线校验、推送与拉取校验。没有向阿里云推送。服务器脚本使用模拟 Docker 命令验证首次启动、更新、回退和冲突保护，尚未在真实 Docker 守护进程执行。
+- 1.3.0 已用 `--dry-run` 核对推送和拉取脚本的目标标签，未向阿里云推送。此前已通过本地回环测试仓库验证 amd64 推送与拉取，使用模拟 Docker 验证首次启动、更新、回退和冲突保护，尚未在真实 Docker 守护进程执行。
 - Nginx 实际加载 `deploy/nginx-location.conf` 通过语法检查，代理本机 Node 的 13000 端口。HTTP/WS 和临时证书 HTTPS/WSS 均验证了三种玩法四人开桌。公网域名、服务器登录权限、SELinux 及跨网质量须在目标机核实。
 
 ## 实际画面
+
+[横屏补齐](screenshots/bots-room-compact.png) · [竖屏补齐](screenshots/bots-room-portrait.png) · [动态确认](screenshots/bots-confirm-landscape.png) · [真人准备](screenshots/bots-ready-landscape.png) · [等朋友](screenshots/bots-wait-compact.png)
 
 [托管横屏](screenshots/trustee-landscape.png) · [托管竖屏](screenshots/trustee-portrait.png) · [窄屏托管](screenshots/trustee-compact.png) · [原桌准备](screenshots/ready-landscape.png) · [竖屏准备](screenshots/ready-portrait.png) · [窄屏准备](screenshots/ready-compact.png) · [同一房间第二局](screenshots/round-two.png)
 
