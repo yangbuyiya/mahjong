@@ -95,6 +95,7 @@ function result(){
     </div>`).join('')}
     <div class="round-links">
       <button class="minor" data-do="log">查看本局记录 ${icon('next')}</button>
+      ${mode==='private'&&hostSeat===seat?`<button class="minor" data-do="roomVariants" title="下一局使用新玩法">${icon('swap')}切换玩法</button>`:''}
       ${mixed&&!missing&&hostSeat===seat&&!waitFriends?`<button class="minor" data-do="waitFriends" title="准备并在全员准备后腾出电脑座位">${icon('player')}等朋友</button>`:''}
       ${match&&!missing?'<button class="minor" data-do="rematch">重新匹配 '+icon('swap')+'</button>':''}
     </div>

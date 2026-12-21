@@ -162,6 +162,8 @@ export class Rooms {
       case 'fillBots':
       case 'waitFriends':
         return this.hostAction(p, msg)
+      case 'revariant':
+        return this.hostVariant(p, msg)
       case 'trustee':
         return this.setTrustee(p, msg)
       case 'act':
@@ -283,6 +285,20 @@ export class Rooms {
     }
     room.waitFriends = true
     p.nextReady = true
+    this.refresh(room)
+  }
+
+  hostVariant(p, msg) {
+    const room = p.room
+    if (room?.mode !== 'private' || room.host !== p) return error(p.ws, '仅好友房房主可切换玩法')
+    if (room.game && room.game.phase !== 'over') return error(p.ws, '牌局进行中，结算后或等待开局时再切换')
+    // The room keeps its code, seats and round; the next deal simply reads the new variant.
+    if (!sameRound(room, msg) || !this.queues.some(q => q.variant === msg.variant) ||
+        Object.keys(msg).length !== 4) {
+      return error(p.ws, '切换玩法无效或已过期')
+    }
+    if (room.variant === msg.variant) return this.state(p)
+    room.variant = msg.variant
     this.refresh(room)
   }
 

@@ -115,6 +115,7 @@ function waiting(s) {
       <div class="room-actions">
         <button class="${fill?'ivory':'jade'}" data-do="copy">${icon('copy')}复制邀请链接</button>
         ${fill?`<button class="jade" data-do="fillBots">${icon('bot')}补齐并开局</button>`:''}
+        ${s.mode==='private'&&s.hostSeat===s.seat?`<button class="minor" data-do="roomVariants" title="下一局使用新玩法">${icon('swap')}切换玩法</button>`:''}
         <button class="minor" data-do="leave">离开房间</button>
       </div>`}
     ${queue?'<button class="ivory" data-do="cancel">取消匹配</button>':''}
@@ -171,6 +172,15 @@ document.addEventListener('click', async e=>{
       interact(button,state,send)
       break
     case 'variants': selector();break
+    case 'roomVariants':
+      if (state?.mode==='private' && state.hostSeat===state.seat) selector(true)
+      break
+    case 'pickVariant': {
+      const next=button.dataset.variant
+      if (next && next!==variant) send('revariant',{code:state.code,round:state.round,variant:next})
+      $('#modal').close()
+      break
+    }
     case 'select':
       choose(button.dataset.variant)
       $('#modal').close()

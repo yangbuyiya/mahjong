@@ -213,12 +213,52 @@ async function hunan() {
   await open(guest, invite)
   await press(guest, 'form[data-action="join"] button')
   await visible(guest, 'body[data-screen="room"][data-variant="changsha"]')
+  assert.equal(await guest.locator('#waiting ' + action('roomVariants')).count(), 0)
+  await press(phone, '#waiting ' + action('roomVariants'))
+  await press(phone, '#modal button[data-variant="hongzhong"]')
+  await visible(guest, 'body[data-screen="room"][data-variant="hongzhong"]')
+  await visible(phone, 'body[data-screen="room"][data-variant="hongzhong"]')
+  await visible(phone, '#waiting h2:has-text("红中麻将")')
   for (const player of [guest, phone]) {
     await press(player, '#waiting ' + action('leave'))
     await screen(player, 'lobby')
   }
   await selectVariant(phone, 'sichuan')
-  console.log('✓ 湖南主题、长沙与红中两种开局、触摸出牌、跨地区邀请跟随房主')
+  console.log('✓ 湖南主题、长沙与红中两种开局、触摸出牌、跨地区邀请跟随房主、等待页房主切换玩法')
+}
+
+async function privateSettle() {
+  // The fast timings auto-play every seat, so an all-human private table still settles.
+  const fast = createServer({ timings: { exchange:1200, lack:500, bot:80, turn:80, claim:80 } })
+  try {
+    fast.listen(0, '127.0.0.1')
+    await once(fast, 'listening')
+    await open(phone, 'http://127.0.0.1:' + fast.address().port)
+    await press(phone, action('create'))
+    await screen(phone, 'room')
+    const invite = await phone.locator('.invite').inputValue()
+    for (const page of pages.slice(1)) {
+      await open(page, invite)
+      await press(page, 'form[data-action="join"] button')
+      await screen(page, page === pages[3] ? 'game' : 'room')
+    }
+    await all(page => page.locator('#results h2:has-text("第 1 局结算")').waitFor({ timeout: 30000 }))
+    assert.equal(await pages[1].locator('#results ' + action('roomVariants')).count(), 0)
+    await checkLayout(phone, '#results button')
+    await press(phone, '#results ' + action('roomVariants'))
+    await press(phone, '#modal button[data-variant="changsha"]')
+    await all(page => visible(page, 'body[data-screen="game"][data-variant="changsha"]'))
+    await all(page => visible(page, '#results p:has-text("长沙麻将")'))
+    await all(page => press(page, '#results ' + action('again')))
+    await all(page => page.locator('#results h2:has-text("第 2 局结算")').waitFor({ timeout: 30000 }))
+    await all(page => visible(page, '#results p:has-text("长沙麻将")'))
+    // 结算面板显示时顶栏隐藏，离桌走面板内的返回大厅。
+    await all(page => press(page, '#results ' + action('leave')))
+    await all(page => screen(page, 'lobby'))
+    console.log('✓ 结算页房主切换玩法、全桌主题与文案同步、下一局保留新玩法')
+  } finally {
+    fast.close()
+  }
 }
 
 async function settlement() {
@@ -271,6 +311,7 @@ try {
   await practice()
   await hunan()
   await settlement()
+  await privateSettle()
   assert.deepEqual(errors, [], '出现脚本或 HTTP 错误')
 } finally {
   await browser?.close()
