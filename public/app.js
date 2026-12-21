@@ -1,0 +1,222 @@
+import { $, esc, icon, play, dialog, toast, audioButton } from './ui.js'
+import { updateTable, clearTable, tableClick, tick } from './table.js'
+import { variants, choose, selector, variant, regionalRules } from './themes.js'
+import { toggleMusic, resumeMusic } from './music.js'
+import { hearTable, resetVoice, toggleVoice } from './voice.js'
+import { interact, hearInteraction, clearInteractions } from './interactions.js'
+
+document.querySelectorAll('[data-icon]').forEach(el => el.outerHTML = icon(el.dataset.icon))
+audioButton()
+choose(localStorage.getItem('variant'))
+if (!document.fullscreenEnabled) $('[data-do="full"]').hidden = true
+const nick = localStorage.getItem('name') || '牌友' + Math.floor(1000 + Math.random()*9000)
+$('#name').textContent = nick
+let state, socket, lan, retry=500, ready=false, queueStart=0, ping, first=true
+const invitation = new URLSearchParams(location.search).get('room')
+if (invitation !== null) history.replaceState(null,'','/')
+
+function send(type, fields={}) {
+  if (!ready || socket.readyState !== WebSocket.OPEN) return toast('正在连接牌桌，请稍候')
+  socket.send(JSON.stringify({type,...fields}))
+}
+function connect() {
+  socket = new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/ws')
+  socket.onopen = () => socket.send(JSON.stringify({
+    type:'hello', token:sessionStorage.getItem('session'), name:$('#name').textContent,
+  }))
+  socket.onmessage = event => {
+    const message = JSON.parse(event.data)
+    switch (message.type) {
+      case 'welcome':
+        retry=500
+        ready=true
+        lan=message.lanUrl
+        sessionStorage.setItem('session',message.token)
+        $('#net').textContent = '已连接'
+        $('#net').classList.add('online')
+        $('#lost').hidden=true
+        ping=performance.now()
+        send('ping')
+        break
+      case 'pong':
+        $('#net').textContent='已连接 · '+Math.max(1,Math.round(performance.now()-ping))+' ms'
+        break
+      case 'state':
+        render(message)
+        hearTable(message)
+        if(first && invitation && state.screen==='lobby') join(invitation)
+        first=false
+        break
+      case 'interact':
+        hearInteraction(message,state)
+        break
+      case 'error':
+        if($('#modal').open && $('#modal .warning')) $('#modal .warning').textContent=message.message
+        else { $('#modal').close(); toast(message.message) }
+        break
+    }
+  }
+  socket.onclose = e => {
+    resetVoice()
+    clearInteractions()
+    ready=false
+    $('#net').textContent='连接断开'
+    $('#net').classList.remove('online')
+    $('#lost').hidden=false
+    if (e.code===4001) {
+      sessionStorage.removeItem('session')
+      $('#lost').innerHTML='该座位已在另一页面打开 <button onclick="location.reload()">重新进入大厅</button>'
+      return
+    }
+    setTimeout(connect,retry)
+    retry=Math.min(5000,retry*1.6)
+  }
+}
+
+function join(code='') {
+  dialog('加入房间', `<label for="code">请输入好友分享的 6 位房号</label>
+    <input id="code" name="code" value="${esc(code)}" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" required autocomplete="off" placeholder="000000">
+    <div class="warning" role="alert"></div><button class="jade">进入房间</button>`, 'join')
+}
+function waiting(s) {
+  const queue = s.screen==='queue'
+  if (queue && state?.screen!=='queue') queueStart=Date.now()
+  const slots = Array.from({length:4},(_,i)=>{
+    const player=s.players?.[i]
+    const occupied=queue ? i<s.count : !!player
+    const me=queue ? i===0 : i===s.seat
+    return `<div class="slot"><span class="face ${me?'panda':occupied?'seated':''}">${me?'':occupied?icon('player'):'+'}</span>
+      <strong>${me?'我':player?esc(player.name):occupied?'牌友':'等待中'}</strong>
+      ${player && !player.online?'<small>离线</small>':''}</div>`
+  }).join('')
+  const invite=(lan||location.origin)+'/?room='+s.code
+  const local=/^(localhost|127\.0\.0\.1|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(new URL(invite).hostname)
+  $('#waiting').innerHTML=`<div class="panel">
+    <h2>${queue?'全球匹配':'好友房间'} · ${variants[s.variant].label}</h2>
+    <p>${queue?'正在寻找真人牌友':s.round>1?'第 '+s.round+' 局 · 等待新牌友加入原房间':'房间号'}</p>
+    <div class="digits" id="digits">${queue?'00:00':s.code}</div>
+    <div class="slots">${slots}</div>
+    <p>${queue?s.count:s.players.length} / 4 人 · ${queue?'匹配到四人自动开局':'四人在线自动开局'}</p>
+    ${queue?'':`<input class="invite" readonly value="${esc(invite)}" aria-label="邀请链接"><small>${local?'当前地址适用于同一局域网':'将链接发给朋友，打开即可加入'}</small>
+      <button class="jade" data-do="copy">${icon('copy')}复制邀请链接</button>`}
+    <button class="${queue?'ivory':'minor'}" data-do="${queue?'cancel':'leave'}">${queue?'取消匹配':'离开房间'}</button>
+  </div>`
+}
+function render(s) {
+  const game=s.screen==='game', lobby=s.screen==='lobby'
+  if(state?.id!==s.id && $('#modal .sequences')) $('#modal').close()
+  if (s.variant && s.variant!==variant) choose(s.variant)
+  if (s.game?.phase==='over' && state?.game?.phase!=='over') {
+    clearInteractions()
+    $('#modal').close()
+  }
+  if (s.screen!==state?.screen || $('#modal form')?.dataset.action==='name') $('#modal').close()
+  if (state?.game && (!game || state.code!==s.code || state.round!==s.round ||
+      (state.game.phase==='over' && s.game.phase!=='over'))) {
+    $('#modal').close()
+    clearInteractions()
+    resetVoice()
+    clearTable()
+  }
+  $('#name').textContent=s.name
+  localStorage.setItem('name',s.name)
+  document.body.dataset.screen=s.screen
+  $('#lobby').hidden=!lobby
+  $('#waiting').hidden=lobby||game
+  $('#table').hidden=!game
+  if (!game&&!lobby) waiting(s)
+  if (game) updateTable(s)
+  state=s
+}
+
+const rules=`<article>
+  <h3>血战到底</h3>
+  <p>四人共用万、筒、条 108 张牌。东家坐庄，先选三张同花色手牌，四家按随机统一方向交换。然后各选一门定缺，手里有缺门必须先打完。</p>
+  <p>轮到你时点选手牌，再点同一张或“出牌”确认。可碰、杠、胡，不能吃。缺门不能碰杠，有缺不能胡。胡牌优先，可一炮多响、抢补杠。三家胡牌或牌墙摸完并处理完响应后结算。</p>
+  <h3>本桌积分</h3>
+  <p>平胡 1 分，碰碰胡 2 分，七对 4 分，清一色再乘 4。自摸时其他未胡者每家多付 1 分，点炮由出牌者独付。暗杠每家 2 分，补杠每家 1 分，直杠由出牌者付 2 分。已胡玩家不参与后续支付。</p>
+  <p>本桌不查叫、不查花猪、不退税，过胡不锁。积分只在本局有效。</p>
+  <h3>联机与托管</h3>
+  <p>好友房满四人开局。全球匹配在当前服务器内只匹配真人。练习由三名电脑陪打。超时自动代打，掉线后请在 90 秒内用原标签页重连。主动离桌后无法恢复。</p>
+</article>`
+document.addEventListener('click', async e=>{
+  const button=e.target.closest('button')
+  if(!button || button.disabled) return
+  const action=button.dataset.do
+  if(action!=='sound') play()
+  switch(action) {
+    case 'sound': audioButton(true); play([440,660]);break
+    case 'music': toggleMusic();break
+    case 'voice': toggleVoice();break
+    case 'interact': case 'target': case 'phrase': case 'prop':
+    case 'propTab': case 'sayTab': case 'chatVoice': case 'effects':
+      interact(button,state,send)
+      break
+    case 'variants': selector();break
+    case 'select':
+      choose(button.dataset.variant)
+      $('#modal').close()
+      break
+    case 'rules': dialog(variants[variant].label+' · 玩法',regionalRules[variant]||rules);break
+    case 'full':
+      try {
+        if(document.fullscreenElement) await document.exitFullscreen()
+        else await document.documentElement.requestFullscreen()
+      } catch {toast('当前浏览器无法切换全屏')}
+      break
+    case 'name':
+      dialog('修改昵称',`<label for="nickname">牌友看到的名字，最多 12 个字</label>
+        <input id="nickname" name="name" maxlength="12" required value="${esc($('#name').textContent)}">
+        <div class="warning" role="alert"></div><button class="jade">保存昵称</button>`,'name')
+      break
+    case 'close': $('#modal').close();break
+    case 'join': join();break
+    case 'copy': {
+      const input=$('.invite')
+      input.select()
+      try {
+        if (navigator.clipboard) await navigator.clipboard.writeText(input.value)
+        else if(!document.execCommand('copy')) throw new Error()
+        toast('邀请链接已复制')
+      } catch {toast('请长按或手动复制链接')}
+      break
+    }
+    case 'exit':
+      dialog('离开牌桌',`<p>${state.mode==='practice'?'离开后本局练习将结束。':'离开后由电脑接管，无法重新入座。'}</p>
+        <div class="pair"><button type="button" class="ivory" data-do="close">继续游戏</button>
+        <button type="button" class="jade" data-do="leave">确认离开</button></div>`)
+      break
+    case 'create': case 'match': case 'practice': send(action,{variant});break
+    case 'cancel': send(action);break
+    case 'leave': send('leave',{code:state.code,round:state.round,screen:state.screen});break
+    case 'trustee': case 'takeover':
+      send('trustee',{code:state.code,round:state.round,enabled:action==='trustee' && !state.players[state.seat].trustee})
+      break
+    case 'again':
+      send('again',{code:state.code,round:state.round,ready:!state.players[state.seat].nextReady})
+      break
+    case 'rematch': send('rematch',{code:state.code,round:state.round});break
+    default:
+      if(state?.game && action) tableClick(button, move=>send('act',{id:state.id,action:move}))
+  }
+})
+$('#modal').addEventListener('submit', e=>{
+  e.preventDefault()
+  const form=e.target, info=Object.fromEntries(new FormData(form))
+  if(form.dataset.action) send(form.dataset.action,info)
+})
+$('#modal').addEventListener('click', e=>{
+  if (e.target!==$('#modal')) return
+  const box=e.target.getBoundingClientRect()
+  if(e.clientX<box.left||e.clientX>box.right||e.clientY<box.top||e.clientY>box.bottom) e.target.close()
+})
+setInterval(()=>{
+  if (state?.screen==='queue') {
+    const seconds=Math.floor((Date.now()-queueStart)/1000)
+    $('#digits').textContent=[Math.floor(seconds/60),seconds%60].map(n=>String(n).padStart(2,'0')).join(':')
+  }
+  if (state?.game) tick()
+},250)
+setInterval(()=>{ if(ready) {ping=performance.now(); send('ping')} },15000)
+document.addEventListener('pointerdown',resumeMusic)
+connect()

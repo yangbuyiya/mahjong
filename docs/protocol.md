@@ -1,0 +1,57 @@
+# 对局通信约定
+
+同源 /ws，JSON，座位 0..3，牌值 0..26 依次为一到九万、筒、条，花色 0..2。牌值 27 为红中。所有时间为毫秒。
+
+create、practice、match 请求可带 variant。仅支持 sichuan（默认）、changsha 和 hongzhong。queue、room、game 状态都给出 variant。匹配按此值分队列。加入房间、刷新恢复、再来一局时采用服务端保存的桌面玩法。
+
+客户端首条 {type:"hello", token?, name}。服务端返回 {type:"welcome",token,lanUrl?}，其中 lanUrl 为本机回环访问时可用的局域网站点根地址，之后推送 state。客户端会话令牌存 sessionStorage，刷新可用。被接管的旧连接以 4001 关闭。
+客户端 {type:"name",name}、{type:"create"}、{type:"join",code}、{type:"match"}、{type:"cancel"}、{type:"practice"}、{type:"act",id,action}。code 为六位字符串。cancel 只取消排队。失败 {type:"error",message}。可选心跳 {type:"ping"} → {type:"pong"}。
+
+- 离桌 `{type:"leave",code,round,screen}`。房号、局号和页面必须一致。好友等待室用 `room`，开局及结算用 `game`。进行中主动离开由电脑完成当局，原玩家不能再接管该局。
+- 托管 `{type:"trustee",code,round,enabled:true|false}`。服务端只允许切换本人的操作权。按电脑行动间隔代打，保留原时限。玩家仍能看自己的手牌，托管时返回 `game.options=null` 并拒绝手动 `act`。取消后恢复本人尚未提交的操作，断线重连保留托管，到结算或离开时清除。
+- 原桌准备 `{type:"again",code,round,ready:true|false}`。仅结算后有效。好友房和匹配桌按座位记录本人是否准备，准备期间不改变结算内容，所有真人都在线且四人准备时原桌重新发牌。新局保持座位、房号与玩法，局号加一，积分和准备清零。练习桌直接进入一局新的同玩法练习。
+- 匹配换桌 `{type:"rematch",code,round}`。仅匹配桌结算后有效，退出原桌并进入同玩法队列。旧桌有人离开，其他人可各自重新匹配。
+
+服务端 {type:"state",name,screen:"lobby"|"queue"|"room"|"game",count?,mode?:"private"|"match"|"practice",code?,round?,seat?,players?,game?,id?,deadline?,now}。队列有 count。房间和游戏有 mode,code,round,seat,players，players 为按座位连续的 {name,bot,online,trustee,nextReady} 数组。游戏有 game（下文 view 结果）,id（当前可操作轮次标识，阶段变化或轮到新手牌时更新，并行选择时保持不变）,deadline（服务器绝对时间）,now（服务器当前时间）。
+
+`round` 是同一房间内从 1 开始的局号。操作 `act` 仍由每次决策的随机 `id` 防重。其余与房间关联的在桌命令按房号、局号检查。托管始终要求显式局号，旧客户端未传局号的离桌、互动或续局请求最多只对首局有效。
+
+好友房有玩家暂时离线时保留 90 秒。主动离开或重连超时后，替补电脑只打完当局。剩余真人都在线且都准备后，房间恢复 `room` 状态，保留房号并递增局号，可用原链接邀请补位。没有真人时回收房间。
+
+## 快捷语录和道具
+
+客户端在进行中的牌局发送 `{type:"interact",code,round,kind,key,target?}`。房号和局号须与当前桌一致，无需出牌轮次 `id`。只接受下表的固定选项，不允许客户端指定发送人、自由文本或附加字段。
+
+| kind | key | target |
+| --- | --- | --- |
+| `phrase` 快捷语录 | `wait`、`hurry`、`nice`、`luck`、`thanks`、`again` | 不传 |
+| `prop` 道具 | `egg`、`tomato`、`flower` | 必传，其他在线座位的整数编号 0 至 3，可选电脑玩家 |
+
+同一会话的两类互动共用 3 秒间隔，重连不重置。服务器按当前会话确定 `from` 座位，向同桌所有在线玩家（包括发送者）各发送一次 `{type:"interact",code,kind,key,from,target?}`。仅道具带 `target`。互动不改变牌局、积分或操作时限，不触发 `state`，不写入牌局记录，重连不补发。无效请求仅向发送者返回 `error`。
+
+## 服务端内部引擎 server/game.js
+
+导出 createGame() 返回可变对象 g、view(g,seat) 返回局面、act(g,seat,action) 原地更新且非法时抛中文 Error、autoAction(g,seat) 返回合法 action 或 null。g.phase 和 g.step 公开给服务端，step 在一个动作轮次结束时递增（同时选择的最后一人交齐时、摸打后、响应结算后），用于刷新时限。服务端通过 view(g,seat).options 非空判定待操作。以下为 view 返回值。
+
+```
+{
+ variant:string, birds:number[], phase:"exchange"|"lack"|"turn"|"claim"|"over", turn:number, remaining:number,
+ hand:number[], drawn:number|null, // 已含在手牌中，摸牌放最后
+ players:[{ count:number, lack:number|null, discards:number[], melds:[{type:"chi"|"peng"|"gang"|"anGang"|"buGang",tile:number}], won:boolean,score:number,ready:boolean }],
+ last:{seat:number,tile:number}|null, // 最近弃牌或待响应的牌
+ call:null|{seq:number,type:"discard",tile:number}|{seq:number,type:"chi"|"peng"|"gang"|"hu"|"zimo"|"qiangganghu"},
+ options:null|{exchange?:true,lack?:true,discard?:number[],chi?:number[],peng?:true,gang?:number[],hu?:true,pass?:true},
+ logs:string[], // 最新在最后，座位按东南西北
+ reason?:string
+}
+```
+
+action 为 {type:"exchange",tiles:number[]}、{type:"lack",suit:number}、{type:"discard",tile:number}、{type:"gang",tile:number}、{type:"chi",tile:number}、{type:"peng"|"hu"|"pass"}。吃牌的 tile 表示顺子最小牌。界面根据 options 展示。引擎用 createGame(variant) 选定玩法。
+
+## 公开语音播报
+
+四个座位收到相同的 `game.call`，代表最近一次已生效的公开动作。新局初始值为 `null`，第一次播报的 `seq` 为 1，之后每次递增 1。同一张牌连续打出两次会得到两个序号。仅 `discard` 携带牌值，其他动作分别对应吃、碰、杠、胡、自摸和抢杠胡。
+
+换三张、定缺、摸牌、过牌和等待其他玩家响应都保留原值。响应全部收齐后只播报最终成立的动作。一炮多响只报一次胡，补杠被抢只报抢杠胡，明杠、暗杠和补杠成功时都报杠。
+
+进入新局或重连后以首份状态的序号为基线，空值按 0 处理。只播报本局序号增加的事件。即使当前静音或页面在后台，也要更新序号，避免恢复后重复播报。

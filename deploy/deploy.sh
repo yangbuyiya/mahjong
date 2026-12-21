@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+# Usage: bash deploy/deploy.sh mj.example.com [up|check|status|logs|rollback]
+set -euo pipefail
+cd -- "$(dirname -- "$0")/.."
+export LC_ALL=C
+
+fail() {
+  printf '%s\n' "$*" >&2
+  exit 1
+}
+
+[[ $# -eq 1 || $# -eq 2 ]] || fail '用法：bash deploy/deploy.sh 域名 [up|check|status|logs|rollback]'
+export GAME_DOMAIN="$1"
+action="${2:-up}"
+case "$action" in
+  up|check|status|logs|rollback) ;;
+  *) fail '命令仅支持 up、check、status、logs 或 rollback' ;;
+esac
+
+# A single DNS hostname only. Do not let Caddyfile or shell syntax through.
+hostname_pattern='^([a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,63}$'
+[[ ${#GAME_DOMAIN} -le 253 && "$GAME_DOMAIN" =~ $hostname_pattern ]] ||
+  fail '请提供单个公网域名，例如 mj.example.com，不要带协议、路径或端口。'
+
+for item in Dockerfile .dockerignore package.json package-lock.json server/index.js public/index.html \
+    deploy/compose.yaml deploy/Caddyfile deploy/probe.mjs; do
+  [[ -f "$item" ]] || fail "部署包缺少 $item"
+done
+
+command -v docker >/dev/null || fail '请按 docs/deployment.md 安装 Docker Engine 和 Compose 插件。'
+docker compose version >/dev/null || fail '请安装 Docker Compose 插件。'
+# Match the original image tags on rollback, regardless of the extraction directory.
+GAME_RELEASE=$(
+  { sha256sum Dockerfile .dockerignore package.json package-lock.json deploy/{compose.yaml,Caddyfile,probe.mjs}
+    find server public -type f -print0 | sort -z | xargs -0 sha256sum
+  } | sha256sum | cut -c1-20
+)
+export GAME_RELEASE
+compose() {
+  docker compose --project-name sichuan-mahjong --env-file /dev/null -f deploy/compose.yaml "$@"
+}
+compose config --quiet
+printf '域名 %s，版本 %s\n' "$GAME_DOMAIN" "$GAME_RELEASE"
+case "$action" in
+  check) echo '部署文件和 Compose 配置有效。'; exit 0 ;;
+  status) compose ps; exit 0 ;;
+  logs) compose logs --tail=100; exit 0 ;;
+esac
+
+docker info >/dev/null || fail '无法连接 Docker 服务，请检查启动状态和权限。'
+if [[ "$action" == up ]]; then
+  compose build --pull
+else
+  for service in game gateway; do
+    docker image inspect "sichuan-mahjong-$service:$GAME_RELEASE" >/dev/null ||
+      fail '旧镜像已被清理，请在旧版本目录用 up 重新构建。'
+  done
+fi
+
+compose run --rm --no-deps --pull never gateway caddy validate --config /etc/caddy/Caddyfile
+if ! compose up -d --no-build --pull never --wait --wait-timeout 90; then
+  compose ps --all >&2
+  fail '容器启动失败，请用 logs 检查日志，必要时按文档回滚。'
+fi
+
+echo '正在检查证书、HTTPS 和 WSS，首次签发可能需要几分钟。'
+for attempt in {1..24}; do
+  if compose exec -T game node deploy/probe.mjs "https://$GAME_DOMAIN" --gateway; then
+    echo "容器内经网关验证通过。请从外部网络打开 https://$GAME_DOMAIN/ 做四端验收。"
+    exit 0
+  fi
+  sleep 5
+done
+fail '网关巡检超时，容器保留运行。请检查 DNS、80/443 和证书日志，再按文档验收。'

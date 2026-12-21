@@ -1,0 +1,8 @@
+svg.prop-art{display:block;width:100%;height:100%;pointer-events:none;filter:drop-shadow(0 2px 1px #46170238)}
+.prop-effect{position:absolute;transform:translate(-50%,-50%);pointer-events:none;user-select:none}
+.prop-effect .prop-art{filter:drop-shadow(0 3px 2px #1d100868)}
+.prop-effect i{position:absolute;inset:40%;border-radius:50%;pointer-events:none}
+.prop-effect .shell{background:linear-gradient(125deg,#fffbe5 45%,#f1ba80 48%);clip-path:polygon(0 90%,20% 0,50% 32%,90% 0,100% 70%)}
+.prop-effect .sauce{background:radial-gradient(circle at 60% 30%,#ffba76,#ff3527 40%,#af101e);border-radius:75% 20% 75% 45%}
+.prop-effect .petal{background:linear-gradient(135deg,#fff2d7,#ff6f9c 65%,#bc2559);border-radius:60% 55% 0 55%}
+.prop-effect .spark{background:#fff3b2;clip-path:polygon(50% 0,63% 39%,100% 50%,63% 61%,50% 100%,37% 61%,0 50%,37% 39%)}

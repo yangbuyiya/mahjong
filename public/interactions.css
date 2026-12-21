@@ -1,0 +1,113 @@
+/* The centre panel is shared by both table themes. */
+[data-do=voice] {position:relative}
+body[data-screen=game] #notice {top:23dvh;padding:.55em .9em;font-size:14px}
+#match-info .mode-detail {max-width:none}
+[data-do=voice][aria-pressed=false]::after {
+  content:"";position:absolute;height:1.5em;width:2px;background:currentColor;
+  transform:rotate(-45deg);box-shadow:2px 0 0 #feeac4
+}
+#table .seat {gap:.54em;text-align:left;font-weight:400;transition:filter .16s}
+#table .seat.pos1,#table .seat.pos3 {transform:translateY(-50%);text-align:center}
+#table .seat.pos2 {transform:translateX(-50%)}
+#table .seat.pos0 {transform:none}
+#table .seat:active {filter:brightness(1.34)}
+.chat-icon {
+  border-left:1px solid #efd7a754;padding-left:.65em;color:#ffe39b;
+  display:grid;justify-items:center;font-size:.84em;font-weight:bold;gap:.08em
+}
+.chat-icon svg {width:1.45em;height:1.45em}
+#modal:has(.interaction) {
+  --accent:#126351;--glow:#0b685313;
+  width:min(94vw,462px);padding:20px 22px 15px;max-height:94dvh
+}
+[data-region=hunan] #modal:has(.interaction){--accent:#7c3764;--glow:#8a3f6317}
+#modal:has(.interaction) h2 {font-size:22px;margin-bottom:14px}
+#modal:has(.interaction) .close {top:13px;right:12px;width:36px;height:36px}
+.interaction {display:grid;gap:12px;font-size:14px;color:var(--accent)}
+.interaction button {border-radius:12px;min-height:40px}
+.talk-tabs,.sayings,.targets,.gifts,.talk-prefs {display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.talk-tabs {background:var(--glow);padding:4px;gap:4px;border-radius:15px}
+.talk-tabs button {min-height:34px}
+.talk-tabs button[aria-pressed=true],.targets button[aria-pressed=true] {
+  background:var(--accent);color:#fff5d8;box-shadow:0 2px 4px #40210d2e
+}
+.sayings button,.gifts button,.targets button {
+  border:1px solid #c9a67291;background:#fffdf3c9;box-shadow:0 2px 0 #b3844924
+}
+.sayings button {justify-content:flex-start;text-align:left;padding:8px 9px;gap:7px;min-height:46px}
+.sayings svg {color:#bb7440;width:1em}
+.targets,.gifts {grid-template-columns:repeat(3,minmax(0,1fr))}
+.targets button {min-height:37px;gap:6px;padding:0 5px}
+.targets b {border-radius:50%;background:#ebca83;color:#663c15;padding:3px;font:700 13px var(--serif)}
+.targets span {white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.gifts button {flex-direction:column;gap:5px;padding:10px 0}
+.gifts span {width:58px;height:58px}
+.talk-prefs {border-top:1px solid #be914144;padding-top:5px}
+.talk-prefs button {font-size:13px;min-height:32px}
+.talk-prefs i {display:flex;align-items:center;padding:3px;border-radius:10px;background:#998573;width:32px}
+.talk-prefs i::after {content:"";width:13px;height:13px;border-radius:50%;background:#fff;transition:transform .16s}
+.talk-prefs [aria-pressed=true] i {background:var(--accent)}
+.talk-prefs [aria-pressed=true] i::after {transform:translateX(13px)}
+.talk-tip {color:#795334;font-size:12px;margin-top:-6px}
+.talk-bubble {
+  position:absolute;padding:.63em 1em;background:#fff6d9;color:#23423a;pointer-events:none;
+  white-space:nowrap;border-radius:16px;box-shadow:0 3px 12px #130c0544;
+  font-size:clamp(13px,1.9dvh,18px);font-weight:600;animation:chat-appear 2.45s both
+}
+.talk-bubble::after {
+  content:"";position:absolute;top:100%;left:var(--tip);transform:translateX(-50%);
+  border:7px solid transparent;border-top-color:#fff6d9
+}
+.talk-bubble.below::after {top:auto;bottom:100%;transform:translateX(-50%) rotate(180deg)}
+@keyframes chat-appear {from,to{opacity:0} 7%,86%{opacity:1}}
+@media(max-aspect-ratio:1.1) {
+  #table .seat.pos0 {transform:translateX(-50%)}
+  #match-info span {max-width:max(44px,calc(100vw - 282px));overflow:hidden;text-overflow:ellipsis}
+}
+@media(max-aspect-ratio:.72) {
+  #table .seat.pos0 {transform:none;bottom:calc(4.6dvh + var(--card)*2.91 + clamp(42px,12.2vw,56px))}
+  #table .hint {margin-left:34%}
+  #table .pos1,#table .pos3 {top:max(13%,82px)}
+}
+@media(max-width:430px) {
+  header .tools {gap:4px}
+  .profile {padding-right:7px;gap:4px}
+  .profile svg {display:none}
+  .profile strong {max-width:4.8em}
+  .profile small {font-size:9px;max-width:8em;white-space:nowrap;gap:3px}
+  #modal:has(.interaction) {padding:19px 14px 14px}
+  .sayings button {font-size:13px;padding:6px;gap:4px}
+  .sayings svg {display:none}
+  .talk-prefs button {font-size:12px}
+}
+@media(max-width:360px) {
+  #match-info .mode-detail {display:none}
+  header .round,body[data-screen=game] header .round {font-size:13px}
+  .profile {font-size:11px}
+  .tools {gap:3px}
+  #table .hint {margin-left:41%;font-size:12px}
+  #table .seat.pos0 .person strong {max-width:4em}
+  #table .seat.pos0 .person i {margin-left:0}
+}
+@media(max-height:560px) and (orientation:landscape) {
+  header .tools {gap:5px}
+  .chat-icon {font-size:9px}
+  #modal:has(.interaction) {padding:13px 18px 10px;width:min(90vw,470px)}
+  #modal:has(.interaction) h2 {font-size:18px;margin-bottom:6px}
+  #modal:has(.interaction) .close {top:6px}
+  .interaction {gap:7px;font-size:13px}
+  .talk-tabs {padding:3px}
+  .talk-tabs button,.targets button {min-height:30px}
+  .sayings {gap:5px}
+  .sayings button {min-height:34px;padding:4px 10px}
+  .gifts button {padding:4px 0}
+  .gifts span {width:42px;height:42px}
+  .talk-prefs {padding:0}
+}
+@media(max-width:680px) and (orientation:landscape) {
+  header .tools {gap:4px}
+  body[data-screen=game] header .round {font-size:13px}
+  .pos2 .person strong {max-width:5em}
+  #match-info span {max-width:105px}
+  .pos0 .person strong {max-width:4.5em}
+}

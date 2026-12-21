@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#123e34">
+  <title>四川麻将 · 血战到底</title>
+  <link rel="icon" href="/art/icon.svg">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/table.css">
+  <link rel="stylesheet" href="/themes.css">
+  <link rel="stylesheet" href="/interactions.css">
+  <link rel="stylesheet" href="/props.css">
+  <link rel="stylesheet" href="/round.css">
+  <script type="importmap">{"imports":{"three":"/vendor/three.module.js"}}</script>
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <div class="landscape" aria-hidden="true"></div>
+  <header>
+    <button class="profile" data-do="name" aria-label="修改昵称">
+      <span class="face panda"></span><span><strong id="name"></strong><small id="net">连接中</small></span>
+      <i data-icon="edit"></i>
+    </button>
+    <button class="round back" data-do="exit" title="离开牌桌" aria-label="离开牌桌"><i data-icon="exit"></i></button>
+    <div class="tools">
+      <button class="round" data-do="music" title="开启音乐" aria-label="开启音乐"><i data-icon="music"></i></button>
+      <button class="round" data-do="sound"></button>
+      <button class="round" data-do="voice"><i data-icon="voice"></i></button>
+      <button class="round" data-do="rules" title="玩法说明" aria-label="玩法说明"><i data-icon="book"></i></button>
+      <button class="round" data-do="full" title="全屏" aria-label="全屏"><i data-icon="full"></i></button>
+    </div>
+  </header>
+  <main id="lobby">
+    <div class="menu">
+      <h1><img src="/art/title.png" alt="四川麻将"><span aria-hidden="true">川<br>蜀</span></h1>
+      <div class="subtitle"><b></b><span>血战到底</span><button data-do="variants" aria-label="切换玩法"><i data-icon="swap"></i>切换玩法</button><b></b></div>
+      <div class="choices">
+        <button class="jade primary" data-do="match"><i data-icon="globe"></i>全球匹配<span class="arrows">❯❯</span></button>
+        <div class="pair">
+          <button class="ivory" data-do="create"><i data-icon="create"></i>创建房间</button>
+          <button class="ivory" data-do="join"><i data-icon="join"></i>加入房间</button>
+        </div>
+        <button class="solo" data-do="practice"><i data-icon="bot"></i>人机练习<i data-icon="next"></i></button>
+      </div>
+    </div>
+  </main>
+  <section id="waiting" hidden></section>
+  <main id="table" hidden>
+    <div id="board"></div>
+    <div id="match-info">
+      <span id="match-label"></span>
+      <button data-do="log" title="牌局记录" aria-label="牌局记录"><i data-icon="log"></i></button>
+      <button data-do="trustee" aria-pressed="false"><i data-icon="bot"></i><span>托管</span></button>
+    </div>
+    <div id="seats"></div><div id="center"></div>
+    <aside id="recent" aria-live="polite"></aside>
+    <div id="controls"></div><div id="hand"></div><div id="results"></div>
+  </main>
+  <dialog id="modal"></dialog>
+  <aside id="notice" role="status"></aside>
+  <div id="lost" hidden>连接已断开，正在重连…</div>
+</body>
+</html>

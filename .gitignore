@@ -1,0 +1,7 @@
+node_modules/
+.tmp/
+*.log
+.env
+release/
+.local-config
+.openidea/

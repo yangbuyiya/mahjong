@@ -1,0 +1,59 @@
+.subtitle{gap:.45em;letter-spacing:.22em;white-space:nowrap}
+.subtitle span{text-indent:.24em}
+.subtitle b{width:13%}
+.subtitle button{border:1px solid #ae794594;border-radius:1.45em;padding:.35em .75em;letter-spacing:.02em;gap:.28em;color:#704013;background:#fff6dfe6;font:600 .64em/1.35 system-ui,sans-serif;box-shadow:0 1px 3px #4c360f1c}
+.subtitle button svg{width:1.12em}
+button[data-do=music][aria-pressed=false]:after{content:'';pointer-events:none;position:absolute;height:1.3em;width:2px;background:currentColor;transform:rotate(-44deg)}
+.variant{width:100%;text-align:left;justify-content:start;padding:12px 16px;gap:14px;box-shadow:0 3px 5px #60370c12;border:1px solid #c4a77096;border-radius:16px;margin:5px 0;background:#fffbef}
+.variant[data-variant=sichuan]{color:#154c3e}
+.variant:not([data-variant=sichuan]){color:#53264c}
+.variant[aria-pressed=true]{border-color:currentColor;box-shadow:inset 0 0 0 1px}
+.variant small{display:block;font-weight:500;opacity:.87;margin-top:5px;font-size:.81em}
+.variant>:last-child{margin-left:auto}
+.variant .face{flex:none}
+.variant b{font-size:20px}
+.variant:not([data-variant=sichuan]) .face,body[data-region=hunan] .face.panda:not(.variant .face){background-image:url(art/hunan.png);background-position:89% 37%;background-size:450%}
+.sequences{display:grid;gap:1em}
+.birds{color:#994a2f}
+[data-region=hunan]{--ink:#462042;--jade:#7b3e70;--paper:#fff2e8}
+[data-region=hunan] .landscape{background-image:linear-gradient(90deg,#ffe8da59 32%,transparent 48%),url(art/hunan.png)}
+[data-region=hunan] .jade{--rim:#51264e;background:linear-gradient(162deg,#a05b87,#803e71 55%,#5f2b60)}
+[data-region=hunan] .ivory,[data-region=hunan] .profile,[data-region=hunan] .round{color:#54204b;background:linear-gradient(155deg,#fff7f1,#ffdfc9)}
+[data-region=hunan] .ivory svg{color:#843757}
+[data-region=hunan] .subtitle{color:#95312d}
+[data-region=hunan] .subtitle button{color:#732342;background:#fff0e1}
+[data-region=hunan] .solo{color:#451637;background:radial-gradient(ellipse,#fff7ded9,transparent 74%);text-shadow:0 0 7px #fff5de,0 1px 3px #fff}
+[data-region=hunan] .face.seated{background:#7d477b}
+[data-region=hunan] .panel,[data-region=hunan] dialog{background:linear-gradient(155deg,#fff9ee,#ffe3dc)}
+[data-region=hunan] #table{background:radial-gradient(ellipse at center,#784d78,#553254 56%,#321e38 85%,#251727)}
+[data-region=hunan][data-screen=game] .round,[data-region=hunan] .hint,[data-region=hunan] .seat,[data-region=hunan] #center,[data-region=hunan] #match-info button{background:linear-gradient(135deg,#49203b,#2c162ce0);color:#ffecce}
+[data-region=hunan] .person span{color:#ffe0da}
+[data-region=hunan] .wind{color:#61203b}
+[data-region=hunan] .tile{box-shadow:inset 0 0 0 1px #fff9ef,0 .045em #e1b9a0,0 .09em #9a5a94,0 .14em #823675,0 .17em #51163b,0 .2em .2em #290924c4}
+@media(max-aspect-ratio:1.05){
+  [data-region=hunan]{background:#ffe4d5}
+  [data-region=hunan] .landscape{background-image:linear-gradient(0deg,#ffe4d5 0%,transparent 27%),url(art/hunan.png);background-position:78% 50%}
+  .tools{gap:5px}
+  .profile{padding-right:10px;gap:6px}
+  .profile strong{max-width:5.5em}
+  .subtitle button{font-size:13px}
+  .variant{font-size:14px;padding:11px 9px;gap:9px}
+  .variant .face{font-size:13px}
+}
+@media(max-width:375px){
+  .profile{font-size:11px}
+  .round{font-size:14px}
+  .variant small{font-size:11px}
+  .variant b{font-size:14px}
+  .variant .face{font-size:11px}
+  .variant{gap:5px}
+  #match-info span{max-width:calc(100vw - 244px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+}
+@media(max-height:560px) and (orientation:landscape){
+  .subtitle button{font-size:12px}
+  .variant{margin:3px 0;padding:6px 15px;font-size:14px}
+  .variant .face{font-size:13px}
+  .subtitle{margin:.07em 0 .5em}
+  .variant small{margin-top:2px}
+  #results .birds{font-size:12px}
+}

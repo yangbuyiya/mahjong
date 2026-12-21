@@ -1,0 +1,6 @@
+# 可选。复制为 deploy/.local-config，使用阿里云 ACR 的镜像仓库登录名和访问密码。
+# 使用 Bash 单引号，文件不随代码包发布。
+ALIYUN_USERNAME=''
+ALIYUN_PASSWORD=''
+# 如果控制台给出的域名不同，取消下一行注释并修改。
+# ALIYUN_REGISTRY='registry.cn-hangzhou.aliyuncs.com'

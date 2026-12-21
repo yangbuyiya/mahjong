@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# 由 deploy/pack.py 生成，文件尾部是二进制镜像，请勿用文本编辑器保存。
+set -euo pipefail
+case "$#:${1:-}" in
+  0:|1:--check) ;;
+  *) echo "用法：bash $0 [--check]" >&2; exit 2 ;;
+esac
+
+if [[ $# == 0 ]]; then
+  case $(uname -m) in
+    x86_64|amd64) host=amd64 ;;
+    aarch64|arm64) host=arm64 ;;
+    *) echo '不支持该 CPU 架构' >&2; exit 1 ;;
+  esac
+  if [[ $host != '@ARCH@' ]]; then
+    echo "架构不匹配，请换用 mahjong-@TAG@-$host.run" >&2
+    exit 1
+  fi
+fi
+
+image_file=$(mktemp)
+trap 'rm -f -- "$image_file"' EXIT
+trap 'exit 1' INT TERM HUP
+tail -c @SIZE@ -- "$0" > "$image_file"
+if [[ $(sha256sum < "$image_file" | cut -d ' ' -f 1) != '@SHA256@' ]]; then
+  echo '镜像校验失败，请重新上传完整的 .run 文件。' >&2
+  exit 1
+fi
+echo 'mahjong:@TAG@ (linux/@ARCH@) 镜像校验通过'
+if [[ $# == 1 ]]; then exit 0; fi
+
+docker load -i "$image_file"
+IMAGE_NAME=mahjong bash -s -- --local '@TAG@' <<'MAHJONG_RUN_EOF'
+@RUN_SCRIPT@
+MAHJONG_RUN_EOF
+exit 0
