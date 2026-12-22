@@ -1,4 +1,6 @@
+import { isIP } from 'node:net'
 import { resolve } from 'node:path'
+import { checkServerIdentity } from 'node:tls'
 import nodemailer from 'nodemailer'
 
 export class MailError extends Error {}
@@ -39,9 +41,17 @@ export function accountConfig(env = process.env) {
   if (!['true','false'].includes(ssl)) invalid('SMTP_SSL')
   const port = env.SMTP_PORT ?? (ssl === 'true' ? '465' : '587')
   if (!/^\d{1,5}$/.test(port) || +port < 1 || +port > 65535) invalid('SMTP_PORT')
+  const address = env.SMTP_CONNECT_IP ?? ''
+  const tls = {rejectUnauthorized:true, minVersion:'TLSv1.2'}
+  if (address !== '') {
+    if (env.SMTP_HOST.toLowerCase() !== 'mail.linux.do' || ssl !== 'true' || Number(port) !== 465 ||
+        typeof address !== 'string' || !isIP(address) || address.includes('%')) invalid('SMTP_CONNECT_IP')
+    // Nodemailer omits SNI for IP literals. Keep the normal CA check and bind
+    // the certificate to the mail service, never to the supplied IP address.
+    tls.checkServerIdentity = (_, certificate) => checkServerIdentity('mail.linux.do',certificate)
+  }
   const transport = nodemailer.createTransport({
-    host:env.SMTP_HOST, port:Number(port), secure:ssl === 'true', requireTLS:ssl === 'false',
-    tls:{rejectUnauthorized:true, minVersion:'TLSv1.2'},
+    host:address || env.SMTP_HOST, port:Number(port), secure:ssl === 'true', requireTLS:ssl === 'false', tls,
     auth:{user:env.SMTP_USER, pass:env.SMTP_PASSWORD},
     connectionTimeout:10000, greetingTimeout:7000, socketTimeout:15000,
     disableFileAccess:true, disableUrlAccess:true

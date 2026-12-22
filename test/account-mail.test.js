@@ -13,6 +13,7 @@ const env = {
   SMTP_TO:'never@example.test'
 }
 const input = {email:'guest+1@example.test', code:'007825', purpose:'register'}
+const linuxMail = {...env, SMTP_HOST:'mail.linux.do', SMTP_CONNECT_IP:'192.0.2.35'}
 
 function capture(t, send = async message => ({accepted:message.envelope.to})) {
   const sent = []
@@ -66,6 +67,43 @@ test('允许本地开发地址，非直连 TLS 必须升级 STARTTLS', t => {
   assert.equal(options().requireTLS,true)
   assert.equal(options().port,587)
   assert.equal(options().tls.rejectUnauthorized,true)
+})
+
+test('直连地址只改变发信目的地址，证书仍须匹配 mail.linux.do', async t => {
+  const {sent,options} = capture(t)
+  for (const address of [linuxMail.SMTP_CONNECT_IP,'2001:db8::10']) {
+    const {sendCode} = accountConfig({...linuxMail,SMTP_CONNECT_IP:address})
+    const connection = options()
+    assert.equal(connection.host,address)
+    assert.equal(connection.port,465)
+    assert.equal(connection.secure,true)
+    assert.equal(connection.tls.rejectUnauthorized,true)
+    assert.equal(connection.tls.minVersion,'TLSv1.2')
+    assert.equal(connection.tls.servername,undefined)
+    const verify = connection.tls.checkServerIdentity
+    assert.equal(verify(address,{subjectaltname:'DNS:mail.linux.do'}),undefined)
+    for (const subjectaltname of ['DNS:webmail.linux.do','IP Address:'+address]) {
+      assert.equal(verify(address,{subjectaltname}).code,'ERR_TLS_CERT_ALTNAME_INVALID')
+    }
+    await sendCode(input)
+    await sendCode({...input,purpose:'reset'})
+  }
+  assert.equal(sent.length,4)
+  for (const host of [linuxMail.SMTP_HOST,env.SMTP_HOST]) {
+    accountConfig({...env,SMTP_HOST:host,SMTP_CONNECT_IP:''})
+    assert.equal(options().host,host)
+    assert.equal(options().tls.checkServerIdentity,undefined)
+  }
+})
+
+test('直连地址拒绝非 IP、其他发信主机、非 465 或未启用隐式 TLS 的配置', t => {
+  const {options} = capture(t)
+  const invalid = ['example.org','192.0.2.1:465','192.0.2.1\n','bad value','fd00::1%eth0','[::1]']
+  for (const bad of [...invalid.map(SMTP_CONNECT_IP => ({SMTP_CONNECT_IP})),
+    {SMTP_HOST:'webmail.linux.do'}, {SMTP_HOST:env.SMTP_HOST}, {SMTP_PORT:'587'}, {SMTP_SSL:'false'}]) {
+    assert.throws(()=>accountConfig({...linuxMail,...bad}),{message:'请检查账号配置 SMTP_CONNECT_IP'})
+  }
+  assert.equal(options(),undefined)
 })
 
 test('无效的站点和发信配置拒绝启用，错误仅显示配置名', t => {

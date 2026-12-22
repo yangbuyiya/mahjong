@@ -16,6 +16,7 @@ services:
       - GAME_ORIGIN
       - SMTP_ENABLED
       - SMTP_HOST
+      - SMTP_CONNECT_IP
       - SMTP_PORT
       - SMTP_USER
       - SMTP_FROM

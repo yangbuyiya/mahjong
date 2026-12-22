@@ -36,7 +36,7 @@ if [[ -n ${MAHJONG_ACCOUNT_ENV:-} || -e $env_file ]]; then
   while IFS= read -r line || [[ -n $line ]]; do
     line=${line%$'\r'}
     case "$line" in
-      ''|'#'*|GAME_ORIGIN=*|MAHJONG_DATA_DIR=*|SMTP_ENABLED=*|SMTP_HOST=*|SMTP_PORT=*|SMTP_USER=*|SMTP_FROM=*|SMTP_PASSWORD=*|SMTP_SSL=*|SMTP_TO=*) ;;
+      ''|'#'*|GAME_ORIGIN=*|MAHJONG_DATA_DIR=*|SMTP_ENABLED=*|SMTP_HOST=*|SMTP_CONNECT_IP=*|SMTP_PORT=*|SMTP_USER=*|SMTP_FROM=*|SMTP_PASSWORD=*|SMTP_SSL=*|SMTP_TO=*) ;;
       *) echo '账号配置文件有未知项目，请按 deploy/account.env.example 填写' >&2; exit 2 ;;
     esac
   done < "$env_file"

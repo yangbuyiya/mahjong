@@ -12,6 +12,7 @@
    GAME_ORIGIN=https://mj.example.com
    SMTP_ENABLED=true
    SMTP_HOST=smtp.qq.com
+   SMTP_CONNECT_IP=
    SMTP_PORT=465
    SMTP_USER=
    SMTP_FROM=
@@ -25,6 +26,14 @@
 4. 启动后运行 `docker exec mahjong node server/account/check-mail.js`，只检查 SMTP 连接、加密及认证，[不会发邮件或验证最终投递](https://nodemailer.com/smtp#verifying-the-connection)。如遇超时，检查服务器 DNS、出站端口和邮件服务可用性。认证失败则核对登录名和授权码。再用自己的邮箱在 HTTPS 大厅进行一次注册收信测试。使用 Compose 时将上面的 `mahjong` 换成 `"$(docker ps -q --filter label=com.docker.compose.project=sichuan-mahjong --filter label=com.docker.compose.service=game)"`。
 
 未设 `SMTP_ENABLED=true` 时只开放游客功能。启用后缺少必要字段会报配置错误。数据目录由容器设置，本机调试时可用 `node --env-file=外部文件路径 server/index.js`，另填 `MAHJONG_DATA_DIR` 指向项目外的私有目录。仅开发时可用 `GAME_ORIGIN=http://127.0.0.1:3000`。
+
+### Linux DO 邮箱直连（可选）
+
+默认省略 `SMTP_CONNECT_IP` 或留空，按域名连接。只有同时设置 `SMTP_HOST=mail.linux.do`、`SMTP_PORT=465` 和 `SMTP_SSL=true` 时，才可在服务器的 `account.env` 中临时填写一个经确认的 IPv4 或 IPv6 地址。只填地址本身，不加方括号、协议或端口，保留原来的 `SMTP_HOST`。
+
+直连时 TLS 握手不发送 SNI，仍强制校验证书链和原域名 `mail.linux.do`。服务商的 IP 可能变化，请勿在生产代码、镜像或脚本中硬编码。恢复默认连接时清空该项并重新部署，再执行上面的邮件连接检查。
+
+离线安装包内嵌了启动脚本，首次使用该配置需重新打包或使用支持该项的新版安装包。回退到不支持此项的旧脚本或旧安装包前，请从 `account.env` 删除整行 `SMTP_CONNECT_IP`，即使值为空也要删除。
 
 ## 方案一 · 离线部署，只上传一个文件
 
