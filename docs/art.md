@@ -22,7 +22,17 @@
 
 浏览器端通过[外观加载逻辑](../public/skin.js)处理更新。图片、样式或材质模块加载失败时恢复经典，可在当前页面重试，迟到的资源不会覆盖新选择。静态文件随现有 Docker 镜像分发。
 
+## 项目标志
+
+[透明原图](brand/logo.png)里的熊猫和赤狐分别来自四川、湖南大厅，两只吉祥物一起捧着红中。[项目首页](../README.md)使用[小尺寸版本](brand/logo-small.png)，这两张图片都只用于文档。
+
 ## 图片生成提示词
+
+### 川湘麻将 Logo
+
+使用内置 ImageGen 生成透明 PNG。
+
+Use case: logo-brand. Create one original iconic mascot mark, transparent PNG, square composition, for 川湘麻将, a Chinese casual four-player mahjong browser game whose two mascots are a panda and a fox. No wordmark. Two adorable, expressive, emblematic heads leaning cheek-to-cheek, a round black and white giant panda cub with a vermilion red scarf on the left and a bright tangerine red fox cub with white cheeks and purple kerchief on the right. Smiling eyes and joyful open-mouthed smiles, friendly and mischievous. They hug ONE big upright, thick, creamy ivory mahjong tile together in front at the lower center; a little dark paw on the left side of the tile and a little orange paw on the right. The front of the tile shows ONLY one perfectly legible, bold, vermilion red Chinese character “中” in a confident traditional brush style, correctly drawn, centered and large. Dark emerald jade tile base, polished golden keyline, rounded corners. Keep the whole silhouette compact, clean and punchy. premium crafted enamel pin meets charming painted Chinese casual game icon, bold confident thick deep green-ink contours and a fine warm pale outer keyline, graphic simplified color shapes with subtle dimensional highlights. Emphasize clear silhouette and large faces, high legibility even at 100px. No fine fur, no busy patterns, no scenery, no text besides the single 中, no other tiles, no extra decorative background or backplate, no enclosing circle, no square app frame, no watermark, no mockup. Clean alpha everywhere outside the shape. Fill the square tightly with a small even clear safety margin on all sides, both animals' ears entirely in frame.
 
 ### 四川大厅
 
