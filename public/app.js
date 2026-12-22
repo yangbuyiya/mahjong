@@ -2,7 +2,8 @@ import { $, esc, icon, play, dialog, toast, audioButton } from './ui.js'
 import { updateTable, clearTable, tableClick, tick } from './table.js'
 import { variants, choose, selector, variant, regionalRules, onlineRules } from './themes.js'
 import { toggleMusic, resumeMusic } from './music.js'
-import { hearTable, resetVoice, toggleVoice } from './voice.js'
+import { hearTable, preloadCalls, resetVoice, toggleVoice } from './voice.js'
+import { soundSettings } from './sound-settings.js'
 import { interact, hearInteraction, clearInteractions } from './interactions.js'
 
 document.querySelectorAll('[data-icon]').forEach(el => el.outerHTML = icon(el.dataset.icon))
@@ -18,6 +19,7 @@ if (invitation !== null) history.replaceState(null,'','/')
 function send(type, fields={}) {
   if (!ready || socket.readyState !== WebSocket.OPEN) return toast('正在连接牌桌，请稍候')
   socket.send(JSON.stringify({type,...fields}))
+  if (type === 'practice') preloadCalls()
 }
 function connect() {
   socket = new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/ws')
@@ -137,15 +139,20 @@ function render(s) {
     resetVoice()
     clearTable()
   }
-  $('#name').textContent=s.name
-  localStorage.setItem('name',s.name)
-  document.body.dataset.screen=s.screen
-  $('#lobby').hidden=!lobby
-  $('#waiting').hidden=lobby||game
-  $('#table').hidden=!game
+  if (s.name!==state?.name) {
+    $('#name').textContent=s.name
+    localStorage.setItem('name',s.name)
+  }
+  if (s.screen!==state?.screen) {
+    document.body.dataset.screen=s.screen
+    $('#lobby').hidden=!lobby
+    $('#waiting').hidden=lobby||game
+    $('#table').hidden=!game
+  }
   if (!game&&!lobby) waiting(s)
   if (game) updateTable(s)
   state=s
+  updateClock()
 }
 
 const rules=`<article>
@@ -167,8 +174,9 @@ document.addEventListener('click', async e=>{
     case 'sound': audioButton(true); play([440,660]);break
     case 'music': toggleMusic();break
     case 'voice': toggleVoice();break
+    case 'settings': soundSettings();break
     case 'interact': case 'target': case 'phrase': case 'prop':
-    case 'propTab': case 'sayTab': case 'chatVoice': case 'effects':
+    case 'propTab': case 'sayTab': case 'funTab': case 'classicTab': case 'chatVoice': case 'effects':
       interact(button,state,send)
       break
     case 'variants': selector();break
@@ -252,13 +260,24 @@ $('#modal').addEventListener('click', e=>{
   const box=e.target.getBoundingClientRect()
   if(e.clientX<box.left||e.clientX>box.right||e.clientY<box.top||e.clientY>box.bottom) e.target.close()
 })
-setInterval(()=>{
+// Wake only at the next visible second. Recompute from wall time after a hidden tab resumes.
+let clock
+function updateClock(){
+  clearTimeout(clock)
+  if (document.hidden) return
+  let delay
   if (state?.screen==='queue') {
-    const seconds=Math.floor((Date.now()-queueStart)/1000)
-    $('#digits').textContent=[Math.floor(seconds/60),seconds%60].map(n=>String(n).padStart(2,'0')).join(':')
+    const elapsed=Math.max(0,Date.now()-queueStart)
+    const seconds=Math.floor(elapsed/1000)
+    const text=[Math.floor(seconds/60),seconds%60].map(n=>String(n).padStart(2,'0')).join(':')
+    const digits=$('#digits')
+    if (digits.textContent!==text) digits.textContent=text
+    delay=1000-elapsed%1000
   }
-  if (state?.game) tick()
-},250)
+  if (state?.game) delay=tick()
+  if (delay) clock=setTimeout(updateClock,delay)
+}
+document.addEventListener('visibilitychange',updateClock)
 setInterval(()=>{ if(ready) {ping=performance.now(); send('ping')} },15000)
-document.addEventListener('pointerdown',resumeMusic)
+document.addEventListener('click',resumeMusic)
 connect()

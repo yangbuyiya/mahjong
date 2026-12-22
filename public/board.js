@@ -68,9 +68,7 @@ function flat(canvas,hunan){
   }
 }
 
-async function webgl(canvas,hunan) {
-  const T=await import('three')
-  const {RoundedBoxGeometry}=await import('/vendor/RoundedBoxGeometry.js')
+function webgl(canvas,hunan,T,RoundedBoxGeometry) {
   const renderer=new T.WebGLRenderer({canvas,alpha:true,antialias:true})
   renderer.setPixelRatio(Math.min(2,window.devicePixelRatio||1))
   const scene=new T.Scene()
@@ -136,12 +134,14 @@ async function webgl(canvas,hunan) {
     }
     box.rotation.x=stand?.81:down?Math.PI/2:-Math.PI/2
     box.position.y=stand?.7:.35+layer*.68
-    const sh=new T.Mesh(shadowPlane,shadow)
-    sh.rotation.x=-Math.PI/2
-    sh.position.set(.07,0,.08)
-    if(stand)sh.scale.y=.87
     piece.add(box)
-    if(!layer)piece.add(sh)
+    if(!layer){
+      const sh=new T.Mesh(shadowPlane,shadow)
+      sh.rotation.x=-Math.PI/2
+      sh.position.set(.07,0,.08)
+      if(stand)sh.scale.y=.87
+      piece.add(sh)
+    }
     piece.position.set(x,0,z)
     piece.rotation.y=angle
     piece.scale.setScalar(size)
@@ -196,33 +196,51 @@ async function webgl(canvas,hunan) {
 
 export function createBoard(root,hunan) {
   let renderer,current,disposed=false
+  let drawnId,drawnWidth,drawnHeight
   function mount(){
     const canvas=document.createElement('canvas')
     root.replaceChildren(canvas)
     return canvas
   }
   const resize=()=>{
+    if(!current||!renderer||disposed||document.hidden)return
     const w=root.clientWidth, h=root.clientHeight
-    if(!w||!h||!current||!renderer||disposed)return
+    if(!w||!h||(drawnId===current.id&&drawnWidth===w&&drawnHeight===h))return
     renderer.draw(layout(current,w,h),w,h)
+    drawnId=current.id
+    drawnWidth=w
+    drawnHeight=h
   }
   const observer=new ResizeObserver(resize)
   observer.observe(root)
+  document.addEventListener('visibilitychange',resize)
   const start=async()=>{
     try {
-      renderer=await webgl(mount(),hunan)
+      const [T,{RoundedBoxGeometry}]=await Promise.all([
+        import('three'), import('/vendor/RoundedBoxGeometry.js')
+      ])
+      // The board root may already belong to a new round when imports settle.
+      if(disposed)return
+      renderer=webgl(mount(),hunan,T,RoundedBoxGeometry)
       root.dataset.renderer='webgl'
     } catch(error) {
+      if(disposed)return
       console.warn('已切换至兼容牌桌',error)
       renderer=flat(mount(),hunan)
       root.dataset.renderer='canvas'
     }
-    if(disposed) renderer.dispose()
-    else resize()
+    resize()
   }
   start()
   return {
     show(s){current=s;resize()},
-    destroy(){disposed=true;observer.disconnect();renderer?.dispose();root.replaceChildren();delete root.dataset.renderer}
+    destroy(){
+      disposed=true
+      observer.disconnect()
+      document.removeEventListener('visibilitychange',resize)
+      renderer?.dispose()
+      root.replaceChildren()
+      delete root.dataset.renderer
+    }
   }
 }

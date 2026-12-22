@@ -28,7 +28,9 @@ create、practice、match 请求可带 variant。仅支持 sichuan（默认）�
 
 | kind | key | target |
 | --- | --- | --- |
-| `phrase` 快捷语录 | `wait`、`hurry`、`nice`、`luck`、`thanks`、`again` | 不传 |
+| `phrase` 原声语录 | `faster`、`great`、`badHand`、`dawn`、`hello`、`away`、`offline`、`focus` | 不传 |
+| `phrase` 趣味语录 | `q01` 至 `q42`，对应 QIPAI 固定原声编号 | 不传 |
+| `phrase` 经典语录 | `wait`、`hurry`、`nice`、`luck`、`thanks`、`again` | 不传 |
 | `prop` 道具 | `egg`、`tomato`、`flower` | 必传，其他在线座位的整数编号 0 至 3，可选电脑玩家 |
 
 同一会话的两类互动共用 3 秒间隔，重连不重置。服务器按当前会话确定 `from` 座位，向同桌所有在线玩家（包括发送者）各发送一次 `{type:"interact",code,kind,key,from,target?}`。仅道具带 `target`。互动不改变牌局、积分或操作时限，不触发 `state`，不写入牌局记录，重连不补发。无效请求仅向发送者返回 `error`。
@@ -43,7 +45,7 @@ create、practice、match 请求可带 variant。仅支持 sichuan（默认）�
  hand:number[], drawn:number|null, // 已含在手牌中，摸牌放最后
  players:[{ count:number, lack:number|null, discards:number[], melds:[{type:"chi"|"peng"|"gang"|"anGang"|"buGang",tile:number}], won:boolean,score:number,ready:boolean }],
  last:{seat:number,tile:number}|null, // 最近弃牌或待响应的牌
- call:null|{seq:number,type:"discard",tile:number}|{seq:number,type:"chi"|"peng"|"gang"|"hu"|"zimo"|"qiangganghu"},
+ call:null|{seq:number,type:"discard",tile:number}|{seq:number,type:"chi"|"peng"|"gang"|"anGang"|"hu"|"zimo"|"qiangganghu"},
  options:null|{exchange?:true,lack?:true,discard?:number[],chi?:number[],peng?:true,gang?:number[],hu?:true,pass?:true},
  logs:string[], // 最新在最后，座位按东南西北
  reason?:string
@@ -54,8 +56,8 @@ action 为 {type:"exchange",tiles:number[]}、{type:"lack",suit:number}、{type:
 
 ## 公开语音播报
 
-四个座位收到相同的 `game.call`，代表最近一次已生效的公开动作。新局初始值为 `null`，第一次播报的 `seq` 为 1，之后每次递增 1。同一张牌连续打出两次会得到两个序号。仅 `discard` 携带牌值，其他动作分别对应吃、碰、杠、胡、自摸和抢杠胡。
+四个座位收到相同的 `game.call`，代表最近一次已生效的公开动作。新局初始值为 `null`，第一次播报的 `seq` 为 1，之后每次递增 1。同一张牌连续打出两次会得到两个序号。仅 `discard` 携带牌值，其他动作分别对应吃、碰、杠、暗杠、胡、自摸和抢杠胡。
 
-换三张、定缺、摸牌、过牌和等待其他玩家响应都保留原值。响应全部收齐后只播报最终成立的动作。一炮多响只报一次胡，补杠被抢只报抢杠胡，明杠、暗杠和补杠成功时都报杠。
+换三张、定缺、摸牌、过牌和等待其他玩家响应都保留原值。响应全部收齐后只播报最终成立的动作。一炮多响只报一次胡，补杠被抢只报抢杠胡，明杠和补杠成功时报杠，暗杠报暗杠。
 
 进入新局或重连后以首份状态的序号为基线，空值按 0 处理。只播报本局序号增加的事件。即使当前静音或页面在后台，也要更新序号，避免恢复后重复播报。

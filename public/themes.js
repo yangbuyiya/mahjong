@@ -16,7 +16,7 @@ export function choose(value) {
   document.title=region+'麻将 · '+label
   $('.subtitle span').textContent=label
   $('h1 img').alt=region+'麻将'
-  $('h1 img').src=hunan?'/art/hunan-title.png':'/art/title.png'
+  $('h1 img').src=hunan?'/art/hunan-title.webp':'/art/title.webp'
   $('h1 span').innerHTML=hunan?'湖<br>湘':'川<br>蜀'
   localStorage.setItem('variant',variant)
   changeMusic(hunan)

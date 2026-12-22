@@ -3,8 +3,28 @@
 // with a tiny noise transient for the string touch, all through a lowpass
 // into a synthesized hall reverb. Schedule a short look-ahead on the audio
 // clock so a slow render frame won't change the beat. No audio leaves the
-// browser.
-import { $ } from './ui.js'
+// browser. Recorded tracks use the same output and pause controls.
+import { $, audioContext, toast } from './ui.js'
+
+export const tracks = {
+  auto: '跟随地区',
+  sichuan: '蜀山听雨',
+  hunan: '湘江春晓',
+  menu: '棋牌大厅',
+  table: '经典牌局',
+  cards: '欢乐纸牌',
+  folk: '民乐欢歌',
+  taohua: '桃花',
+  chinatown: '唐人街',
+}
+const savedTrack = localStorage.getItem('musicTrack')
+export let musicTrack = Object.hasOwn(tracks, savedTrack) ? savedTrack : 'auto'
+const savedVolume = Number(localStorage.getItem('musicVolume') ?? 55)
+export let musicVolume = savedVolume >= 0 && savedVolume <= 100 ? savedVolume : 55
+let region = 'sichuan'
+export const currentTrack = () => musicTrack === 'auto' ? region : musicTrack
+export const musicEnabled = () => enabled
+let loading, recording, loop
 
 // Voice and reverb tuning, kept in one place for a listening pass to retune.
 const LEAD={level:.075,att:.005,dur:.9,partials:[[1,1],[2,.35],[3,.15]]}
@@ -98,26 +118,87 @@ function pump(){
     step=(step+1)%track.lead.length
   }
 }
-function reset(){
+function pause(){
   clearInterval(timer)
-  if(mix)mix.gain.setTargetAtTime(.00001,audio.currentTime,.06)
+  loading?.abort()
+  loading = null
+  if (mix) {
+    mix.gain.setTargetAtTime(0, audio.currentTime, .025)
+    loop?.stop(audio.currentTime + .12)
+    loop = null
+  }
   mix=dry=null
   step=0
 }
+
+function reset() {
+  pause()
+  recording = null
+}
+
+async function playRecording(id, bus) {
+  try {
+    // Pause aborts transfers. Once decoding starts it cannot be cancelled,
+    // so a quick return can reuse that promise until reset drops the track.
+    if (!recording) {
+      loading = new AbortController()
+      // The first click can also enter a game. Let table assets and calls go first.
+      const response = await fetch('/audio/' + id + '.mp3', { signal: loading.signal, priority: 'low' })
+      if (!response.ok) throw new Error('曲目加载失败')
+      const bytes = await response.arrayBuffer()
+      if (bus !== mix) return
+      loading = null
+      recording = audio.decodeAudioData(bytes)
+    }
+    const buffer = await recording
+    if (bus !== mix) return
+    loop = audio.createBufferSource()
+    loop.buffer = buffer
+    loop.loop = true
+    loop.connect(bus)
+    loop.start()
+  } catch {
+    if (bus !== mix) return
+    selectTrack('auto')
+    const status = $('#modal[open] .track-info')
+    if (status) status.textContent = '加载失败，已恢复地区乐曲'
+    else toast('歌曲播放失败，已切回地区音乐')
+  }
+}
+
+function mixLevel() {
+  const id = currentTrack()
+  return musicVolume / 100 * (id === 'sichuan' || id === 'hunan' ? 1.65 : .42)
+}
+
+export function setMusicVolume(value) {
+  musicVolume = Math.min(100, Math.max(0, Number(value) || 0))
+  localStorage.setItem('musicVolume', musicVolume)
+  if (!musicVolume) pause()
+  else if (mix) mix.gain.setTargetAtTime(mixLevel(), audio.currentTime, .015)
+  else resumeMusic()
+}
+
 export function resumeMusic(){
-  if (!enabled||!window.AudioContext||document.hidden)return
-  audio??=new AudioContext()
-  if(audio.state==='suspended')audio.resume()
+  if (!enabled || !musicVolume || !window.AudioContext || document.hidden) return
+  audio = audioContext()
   if(!mix){
+    const id = currentTrack()
+    mix=audio.createGain()
+    mix.gain.value = mixLevel()
+    mix.connect(audio.destination)
+    if (id !== 'sichuan' && id !== 'hunan') {
+      playRecording(id, mix)
+      return
+    }
+    track = tunes[Number(id === 'hunan')]
     // notes -> lowpass -> dry mix + convolver wet -> master fade bus
     dry=audio.createBiquadFilter()
     dry.type='lowpass';dry.frequency.value=LOWPASS
     const verb=audio.createConvolver(),wet=audio.createGain()
     verb.buffer=makeReverb();wet.gain.value=WET
-    mix=audio.createGain()
     dry.connect(mix)
     dry.connect(verb);verb.connect(wet);wet.connect(mix)
-    mix.connect(audio.destination)
     pick??=makePick()
     next=audio.currentTime+.04
     timer=setInterval(pump,125)
@@ -138,14 +219,29 @@ export function toggleMusic(){
   else reset()
 }
 export function changeMusic(hunan){
-  const tune=tunes[Number(hunan)]
-  if(track!==tune){
-    reset();track=tune
+  const previous = currentTrack()
+  region = hunan ? 'hunan' : 'sichuan'
+  if (previous !== currentTrack()) {
+    reset()
     if(audio)resumeMusic()
+    document.dispatchEvent(new Event('musicchange'))
   }
   label()
 }
+
+export function selectTrack(id) {
+  if (!Object.hasOwn(tracks, id)) return
+  const previous = currentTrack()
+  musicTrack = id
+  localStorage.setItem('musicTrack', id)
+  if (previous !== currentTrack()) reset()
+  resumeMusic()
+  document.dispatchEvent(new Event('musicchange'))
+}
+
 document.addEventListener('visibilitychange',()=>{
-  if(document.hidden)reset()
+  if(document.hidden)pause()
   else if(audio)resumeMusic()
 })
+window.addEventListener('pagehide', reset)
+window.addEventListener('pageshow', () => { if (audio) resumeMusic() })

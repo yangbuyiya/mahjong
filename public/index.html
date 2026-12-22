@@ -6,16 +6,23 @@
   <meta name="theme-color" content="#123e34">
   <title>四川麻将 · 血战到底</title>
   <link rel="icon" href="/art/icon.svg">
+  <link rel="modulepreload" href="/app.js">
   <link rel="stylesheet" href="/style.css">
   <link rel="stylesheet" href="/table.css">
   <link rel="stylesheet" href="/themes.css">
   <link rel="stylesheet" href="/interactions.css">
   <link rel="stylesheet" href="/props.css">
   <link rel="stylesheet" href="/round.css">
+  <link rel="stylesheet" href="/sound-settings.css">
   <script type="importmap">{"imports":{"three":"/vendor/three.module.js"}}</script>
   <script type="module" src="/app.js"></script>
 </head>
 <body>
+  <script>
+    // Resolve the saved region before CSS can request a default backdrop.
+    const saved = localStorage.getItem("variant")
+    document.body.dataset.region = saved === "changsha" || saved === "hongzhong" ? "hunan" : "sichuan"
+  </script>
   <div class="landscape" aria-hidden="true"></div>
   <header>
     <button class="profile" data-do="name" aria-label="修改昵称">
@@ -27,13 +34,14 @@
       <button class="round" data-do="music" title="开启音乐" aria-label="开启音乐"><i data-icon="music"></i></button>
       <button class="round" data-do="sound"></button>
       <button class="round" data-do="voice"><i data-icon="voice"></i></button>
+      <button class="round" data-do="settings" title="声音设置" aria-label="声音设置" aria-haspopup="dialog"><i data-icon="settings"></i></button>
       <button class="round" data-do="rules" title="玩法说明" aria-label="玩法说明"><i data-icon="book"></i></button>
       <button class="round" data-do="full" title="全屏" aria-label="全屏"><i data-icon="full"></i></button>
     </div>
   </header>
   <main id="lobby">
     <div class="menu">
-      <h1><img src="/art/title.png" alt="四川麻将"><span aria-hidden="true">川<br>蜀</span></h1>
+      <h1><img alt="四川麻将" width="2164" height="726" fetchpriority="high"><span aria-hidden="true">川<br>蜀</span></h1>
       <div class="subtitle"><b></b><span>血战到底</span><button data-do="variants" aria-label="切换玩法"><i data-icon="swap"></i>切换玩法</button><b></b></div>
       <div class="choices">
         <button class="jade primary" data-do="match"><i data-icon="globe"></i>全球匹配<span class="arrows">❯❯</span></button>

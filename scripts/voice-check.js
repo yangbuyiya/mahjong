@@ -5,7 +5,8 @@ import { chromium } from 'playwright-core'
 import { createServer } from '../server/index.js'
 import { Rooms } from '../server/rooms.js'
 import { createGame, act } from '../server/game.js'
-import { clips } from '../public/voice-clips.js'
+import { female } from '../public/voice-clips.js'
+const clips = female.calls
 
 // 仅在本测试进程固定练习桌牌序。首张一万可碰但先过，下一家再摸打同一张。
 const enter = Rooms.prototype.enter
@@ -82,7 +83,7 @@ try {
   await check()
   await press('discard')
   await check(0)
-  for (const key of [...Array(28).keys(), 'chi','peng','gang','hu','zimo','qiangganghu']) {
+  for (const key of [...Array(28).keys(), 'chi','peng','gang','hu','zimo','qiangganghu','anGang']) {
     assert.ok(clips[key], '缺少语音片段 ' + key)
   }
   const sounds = Object.values(clips)

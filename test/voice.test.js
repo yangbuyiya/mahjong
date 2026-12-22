@@ -75,7 +75,7 @@ test('一炮多响只报一次胡，未成立的碰和未收齐的胡不提前�
 test('暗杠不报牌值，补杠等抢杠结果明确才播报', () => {
   const dark = turn('sichuan', [2, 2, 2, 2])
   act(dark, 0, gang)
-  checkCall(dark, { seq: 1, type: 'gang' })
+  checkCall(dark, { seq: 1, type: 'anGang' })
   for (const [choice, type] of [[pass, 'gang'], [hu, 'qiangganghu']]) {
     const g = turn('sichuan', [2], waiting)
     g.players[0].melds.push({ type: 'peng', tile: 2 })

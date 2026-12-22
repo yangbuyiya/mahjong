@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { chromium } from 'playwright-core'
 import { createServer } from '../server/index.js'
-import { clips } from '../public/voice-clips.js'
+import { female, male, quick } from '../public/voice-clips.js'
 
 const capture = process.argv.includes('--screenshots')
 const portrait = { width: 390, height: 844 }
@@ -91,12 +91,26 @@ async function panels(phone) {
   for (const size of [portrait, { width: 568, height: 320 }, landscape]) {
     await phone.setViewportSize(size)
     await layout(phone, 'button.seat')
-    for (const [trigger, kind, count] of [[own, 'phrase', 6], ['.seat.pos1', 'prop', 3]]) {
+    for (const [trigger, kind, count] of [[own, 'phrase', 8], ['.seat.pos1', 'prop', 3]]) {
       await press(phone, trigger)
       await phone.waitForSelector(modal + ' ' + button(kind))
       assert.equal(await phone.locator(modal + ' ' + button(kind)).count(), count)
       await layout(phone, '#modal button:visible')
       await shot(phone, kind + '-' + size.width)
+      if (kind === 'phrase') {
+        await press(phone, '.talk-tabs ' + button('funTab'))
+        await shot(phone, 'fun-' + size.width)
+        const keys = []
+        for (let i = 0; i < 7; i++) {
+          await layout(phone, '#modal button:visible')
+          keys.push(...await phone.locator('#modal [data-do=phrase]').evaluateAll(nodes => nodes.map(el => el.dataset.key)))
+          await press(phone, '.phrase-pages button:last-child')
+        }
+        assert.deepEqual(keys, Array.from({length:42}, (_,i) => 'q' + String(i+1).padStart(2,'0')))
+        await press(phone, button('classicTab'))
+        assert.equal(await phone.locator(modal + ' ' + button(kind)).count(), 6)
+        await layout(phone, '#modal button:visible')
+      }
       await press(phone, close)
     }
   }
@@ -119,6 +133,9 @@ async function preferences(page, enabled, toggle) {
 
 async function interact(code) {
   const [phone, south, west, quiet] = pages
+  await press(west, button('settings'))
+  await press(west, '[data-voice=male]')
+  await press(west, close)
   await preferences(quiet, false, true)
   await quiet.reload()
   await quiet.waitForSelector(own)
@@ -128,6 +145,7 @@ async function interact(code) {
   const selected = await picked()
   assert.equal(selected.length, 3)
   await press(phone, own)
+  await press(phone, button('classicTab'))
   await press(phone, button('phrase') + '[data-key="wait"]')
   await phone.waitForSelector('.talk-bubble[data-seat="0"]')
   const canSendAgain = await phone.evaluate(() => Date.now() + 3000)
@@ -136,12 +154,13 @@ async function interact(code) {
   await all(async (page, i) => {
     await page.waitForFunction(muted => window.trace.bubbles.length && (muted || window.trace.spoken.length), page === quiet)
     const { spoken, bubbles } = await page.evaluate(() => window.trace)
-    assert.deepEqual(spoken, page === quiet ? [] : [[...clips.wait, 'running']])
+    const pack = page === west ? male.classic : female.classic
+    assert.deepEqual(spoken, page === quiet ? [] : [[...pack.wait, 'running']])
     assert.equal(bubbles.length, 1)
     assert.match(bubbles[0], /花.*谢/)
     assert.deepEqual(frames[i], [{ type: 'interact', code, kind: 'phrase', key: 'wait', from: 0 }])
   })
-  console.log('✓ 四家均收到语录，语音匹配，静音端只显示文字，刷新保留设置')
+  console.log('✓ 四家均收到语录，男女声独立，静音端只显示文字，刷新保留设置')
 
   await press(south, '.seat.pos3')
   await press(south, button('prop') + '[data-key="tomato"]')
@@ -182,21 +201,22 @@ async function interact(code) {
   assert.deepEqual(await quiet.evaluate(() => window.trace.hits), ['0'])
   if (capture) await phone.locator('#notice.show').waitFor({ state: 'detached' })
   await press(west, own)
+  await press(west, button('classicTab'))
   await press(west, button('phrase') + '[data-key="thanks"]')
   await phone.waitForSelector('.talk-bubble[data-seat="2"]')
   await quiet.waitForFunction(() => window.trace.spoken.length)
-  assert.deepEqual(await quiet.evaluate(() => window.trace.spoken), [[...clips.thanks, 'running']])
-  assert.deepEqual(await phone.evaluate(() => window.trace.spoken), [[...clips.wait, 'running']])
+  assert.deepEqual(await quiet.evaluate(() => window.trace.spoken), [[...female.classic.thanks, 'running']])
+  assert.deepEqual(await phone.evaluate(() => window.trace.spoken), [[...female.classic.wait, 'running']])
   if (capture) await phone.waitForFunction(() =>
     getComputedStyle(document.querySelector('.talk-bubble[data-seat="2"]')).opacity === '1')
   await shot(phone, 'voice-off')
   await press(phone, button('voice'))
   assert.equal(await phone.locator(button('voice')).getAttribute('aria-pressed'), 'true')
   await press(south, own)
-  await press(south, button('phrase') + '[data-key="nice"]')
+  await press(south, button('phrase') + '[data-key="great"]')
   await phone.waitForSelector('.talk-bubble[data-seat="1"]')
   await phone.waitForFunction(() => window.trace.spoken.length === 2)
-  assert.deepEqual(await phone.evaluate(() => window.trace.spoken[1]), [...clips.nice, 'running'])
+  assert.deepEqual(await phone.evaluate(() => window.trace.spoken[1]), [...female.recorded.great, 'running'])
   console.log('✓ 恢复语录和动画后再次播放，语音总开关单独静音及恢复，鲜花送达')
 
   await press(phone, button('exit'))
@@ -207,6 +227,13 @@ async function interact(code) {
   await phone.waitForSelector(own)
   assert.equal(await phone.locator('.talk-bubble,.prop-effect').count(), 0)
   console.log('✓ 离桌和下一局清理旧互动')
+  await press(phone, own)
+  await press(phone, '.talk-tabs ' + button('funTab'))
+  await press(phone, button('phrase') + '[data-key="q02"]')
+  await phone.waitForSelector('.talk-bubble[data-seat="0"]')
+  await phone.waitForFunction(() => window.trace.spoken.length === 3)
+  assert.deepEqual(await phone.evaluate(() => window.trace.spoken[2]), [...quick[0].q02, 'running'])
+  console.log('✓ 趣味语录「等到花都谢了」经裁判确认后播放原声')
 }
 
 const server = createServer({ timings: { exchange: 120000 } })

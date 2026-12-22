@@ -1,9 +1,10 @@
 import { randomBytes, randomInt } from 'node:crypto'
 import { WebSocket } from 'ws'
 import { createGame, view, act, autoAction } from './game.js'
+import { sayings } from '../public/sayings.js'
 
 const defaults = { exchange: 30000, lack: 30000, turn: 20000, claim: 10000, bot: 700, grace: 90000 }
-const phrases = new Set(['wait', 'hurry', 'nice', 'luck', 'thanks', 'again'])
+const phrases = new Set(Object.keys(sayings))
 const props = new Set(['egg', 'tomato', 'flower'])
 const interactionFields = new Set(['type', 'code', 'round', 'kind', 'key', 'target'])
 const interactionCooldown = 3000

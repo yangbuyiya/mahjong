@@ -1,15 +1,12 @@
 import { $, dialog, esc, icon, play, toast } from './ui.js'
-import { chatEnabled, sayPhrase, toggleChatVoice } from './voice.js'
+import { chatEnabled, preparePhrase, sayPhrase, toggleChatVoice } from './voice.js'
 import { propIcon, throwProp, clearProps } from './props.js'
+import { sayings, recorded, classic, fun } from './sayings.js'
 
-const sayings = {
-  wait: '我等得花儿都谢了！',
-  hurry: '快出牌呀，茶都凉啦！',
-  nice: '这手牌，打得漂亮！',
-  luck: '手气真好，借我一点！',
-  thanks: '多谢啦，老朋友！',
-  again: '再来一局，敢不敢？',
-}
+const funEntries = Object.entries(fun)
+const pageSize = 6
+const pageCount = Math.ceil(funEntries.length / pageSize)
+
 const props = { egg: '扔鸡蛋', tomato: '扔西红柿', flower: '送鲜花' }
 const winds = '东南西北'
 const seat = i => $('#seats .seat[data-seat="' + i + '"]')
@@ -22,15 +19,23 @@ function switches() {
   return toggle('chatVoice','语录声音',chatEnabled()) + toggle('effects','道具动画',effects)
 }
 
-function showPanel(s, tab) {
+function showPanel(s, tab, page = 0) {
   const panel = $('#modal')
   const throwing = tab === 'props'
   const opponents = [1, 2, 3].map(d => (s.seat + d) % 4)
   if (!opponents.includes(target) || !s.players[target].online) {
     target = opponents.find(i => s.players[i].online)
   }
-  const phrases = Object.entries(sayings).map(([key, text]) =>
+  const isFun = tab === 'fun'
+  const entries = isFun ? funEntries.slice(page*pageSize, (page+1)*pageSize)
+    : Object.entries(tab === 'classic' ? classic : recorded)
+  const phrases = entries.map(([key, text]) =>
     `<button type="button" data-do="phrase" data-key="${key}">${icon('voice')}${text}</button>`).join('')
+  const pager = isFun ? `<div class="phrase-pages">
+    <button type="button" data-do="funTab" data-page="${(page + pageCount - 1) % pageCount}">上一页</button>
+    <span role="status">原音 · ${page + 1} / ${pageCount}</span>
+    <button type="button" data-do="funTab" data-page="${(page + 1) % pageCount}">下一页</button>
+  </div>` : ''
   const people = opponents.map(i => {
     const p = s.players[i]
     return `<button type="button" data-do="target" data-seat="${i}" aria-pressed="${target === i}" ${p.online?'':'disabled'}>
@@ -41,11 +46,13 @@ function showPanel(s, tab) {
       <span>${propIcon(key)}</span>${text}</button>`).join('')
   const panelBody = `<div class="interaction">
     <div class="talk-tabs">
-      <button type="button" data-do="sayTab" aria-pressed="${!throwing}">快捷语录</button>
+      <button type="button" data-do="sayTab" aria-pressed="${tab === 'sayings'}">原声语录</button>
+      <button type="button" data-do="funTab" aria-pressed="${isFun}">趣味语录</button>
+      <button type="button" data-do="classicTab" aria-pressed="${tab === 'classic'}">经典语录</button>
       <button type="button" data-do="propTab" aria-pressed="${throwing}">送道具</button>
     </div>
     ${throwing ? '<div class="targets">'+people+'</div><div class="gifts">'+items+'</div>' :
-      '<div class="sayings">'+phrases+'</div>'}
+      '<div class="sayings">'+phrases+'</div>'+pager}
     <div class="talk-prefs">${switches()}</div>
     <div class="talk-tip" role="status">${localStorage.getItem('voice') === 'off' ? '语音总开关已关闭，仅显示文字' : '每 3 秒可互动一次'}</div>
   </div>`
@@ -66,6 +73,8 @@ export function interact(button, s, send) {
   }
   if (action === 'target') target = Number(pos)
   if (action === 'sayTab') return showPanel(s, 'sayings')
+  if (action === 'funTab') return showPanel(s, 'fun', Number(button.dataset.page || 0))
+  if (action === 'classicTab') return showPanel(s, 'classic')
   if (action === 'propTab' || action === 'target') return showPanel(s, 'props')
   if (action === 'chatVoice' || action === 'effects') {
     if (action === 'chatVoice') toggleChatVoice()
@@ -90,6 +99,7 @@ export function interact(button, s, send) {
     request.target = target
   }
   $('#modal').close()
+  if (action === 'phrase') preparePhrase(key)
   send('interact', request)
 }
 

@@ -9,7 +9,7 @@ button:focus-visible,input:focus-visible{outline:3px solid #e4a338;outline-offse
 button:active:not(:disabled){transform:translateY(2px) scale(.98)}
 svg{height:1.27em;width:1.27em;flex:none}
 [hidden]{display:none!important}
-.landscape{position:fixed;inset:0;z-index:-1;background:linear-gradient(90deg,#fff6de1c 35%,transparent 55%),url(art/mountain.png) center center/100% 100% no-repeat}
+.landscape{position:fixed;inset:0;z-index:-1;background:linear-gradient(90deg,#fff6de1c 35%,transparent 55%),url(art/mountain.webp) center center/100% 100% no-repeat}
 header{z-index:6;position:absolute;top:max(3.5dvh,env(safe-area-inset-top));left:3%;right:3%;display:flex;justify-content:space-between;align-items:center;pointer-events:none}
 header button{pointer-events:auto}
 .tools{display:flex;gap:clamp(10px,1vw,20px);align-items:center;margin-left:auto}
@@ -20,7 +20,7 @@ header button{pointer-events:auto}
 #net.online:before{background:#2aa464;box-shadow:0 0 3px #31c498}
 .profile svg{width:1em;opacity:.72;margin-left:.35em}
 .face{display:grid;place-items:center;border-radius:50%;width:3.15em;aspect-ratio:1;border:2px solid #e2bd79;background-color:#f3e6ca}
-.face.panda{background-image:url(art/mountain.png);background-size:450%;background-position:88% 36%}
+.face.panda{background-image:url(art/mountain.webp);background-size:450%;background-position:88% 36%}
 .round{width:2.35em;height:2.35em;font-size:clamp(18px,1.44vw,26px);border-radius:50%;background:linear-gradient(#fffdf3,#ffefca);color:#234c3d;border:1px solid #eac68a;box-shadow:inset 0 0 0 2px #fff9eb,0 2px 0 #ad814e,0 3px 12px #34290e30}
 .round svg{width:1.14em}
 .back,body[data-screen=game] .profile,body[data-screen=queue] .profile,body[data-screen=room] .profile{display:none}
@@ -89,7 +89,7 @@ input{width:100%;border:1px solid #d3b885;border-radius:12px;padding:12px;margin
 }
 @media (max-aspect-ratio:1.05){
   body{background:#fff4d9}
-  .landscape{z-index:0;pointer-events:none;bottom:auto;height:60dvh;background:linear-gradient(0deg,#fff4d9 0%,transparent 27%),url(art/mountain.png) 96% 50% /cover}
+  .landscape{z-index:0;pointer-events:none;bottom:auto;height:60dvh;background:linear-gradient(0deg,#fff4d9 0%,transparent 27%),url(art/mountain.webp) 96% 50% /cover}
   #lobby{position:relative;align-items:flex-end;justify-content:center;padding-bottom:5dvh}
   .menu{width:min(83vw,48dvh);margin:0;font-size:min(4.1vw,2.38dvh);transform:none}
   h1{filter:drop-shadow(0 0 8px #fff7dc) drop-shadow(0 0 13px #fff1c9)}

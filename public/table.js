@@ -108,13 +108,20 @@ function result(){
 export function tick(){
   const timer=$('#timer')
   if(!timer)return
-  const left=Math.max(0,Math.ceil((deadline-Date.now())/1000))
-  timer.textContent=left
-  timer.classList.toggle('soon',left<=5)
+  const ms=Math.max(0,deadline-Date.now())
+  const left=Math.ceil(ms/1000)
+  if(timer.textContent!==String(left)){
+    timer.textContent=left
+    timer.classList.toggle('soon',left<=5)
+  }
+  if(left)return ms-(left-1)*1000
 }
 export function updateTable(s) {
   const g=s.game
-  if(!state || state.id!==s.id || !g.options)chosen=[]
+  // Presence, trustee and pending choices can change within a single game step.
+  const advanced=!state || state.id!==s.id
+  const handChanged=advanced || !!state.game.options!==!!g.options
+  if(advanced || !g.options)chosen=[]
   if(!state) {
     board=createBoard($('#board'),s.variant!=='sichuan')
     play([392,494,587,784],.25)
@@ -132,14 +139,15 @@ export function updateTable(s) {
   trustee.querySelector('span').textContent=auto?'取消托管':'托管'
   trustee.title=auto?'取消托管，自己出牌':'由电脑自动打牌，随时可以接管'
   $('#match-label').innerHTML=`${s.mode==='private'?s.code:modes[s.mode]}<span class="mode-detail"> · ${variants[s.variant].label}${s.round>1?' · 第'+s.round+'局':''}</span>`
-  board.show(s)
   seats()
-  const phase={exchange:'换三张',lack:'定缺',claim:'响应',turn:'出牌',over:'结束'}
-  $('#center').innerHTML=`<div class="dial"><span>${phase[g.phase]}</span><strong id="timer"></strong><span>余 ${g.remaining} 张</span></div>`
-  $('#recent').innerHTML=g.last?`<span>${winds[g.last.seat]}家<br>${tileName(g.last.tile)}</span>
-    <img src="${picture(g.last.tile)}" alt="${tileName(g.last.tile)}">`:''
-  tick()
-  drawHand()
+  if(advanced){
+    board.show(s)
+    const phase={exchange:'换三张',lack:'定缺',claim:'响应',turn:'出牌',over:'结束'}
+    $('#center').innerHTML=`<div class="dial"><span>${phase[g.phase]}</span><strong id="timer"></strong><span>余 ${g.remaining} 张</span></div>`
+    $('#recent').innerHTML=g.last?`<span>${winds[g.last.seat]}家<br>${tileName(g.last.tile)}</span>
+      <img src="${picture(g.last.tile)}" alt="${tileName(g.last.tile)}">`:''
+  }
+  if(handChanged)drawHand()
   controls()
   if(g.phase==='over')result()
 }

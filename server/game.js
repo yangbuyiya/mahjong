@@ -291,7 +291,7 @@ function kong(g, i, type, tile) {
   const gain = pay(g, i, payers, type === 'buGang' ? 1 : 2)
   const label = { gang: '明杠', buGang: '补杠', anGang: '暗杠' }[type]
   g.logs.push(wind[i] + '家' + label + nameOf(tile) + ' +' + gain)
-  announce(g, 'gang')
+  announce(g, type === 'anGang' ? 'anGang' : 'gang')
   g.last = null
   g.robKong = false
   draw(g, i)

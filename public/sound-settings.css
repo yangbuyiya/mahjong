@@ -1,0 +1,62 @@
+#modal:has(.sound-settings) {
+  width:min(94vw,440px);padding:24px 26px 16px;max-height:94dvh
+}
+#modal:has(.sound-settings) h2 {font-size:24px;margin-bottom:16px}
+#modal:has(.sound-settings) .close {top:14px;right:14px;width:36px;height:36px}
+.sound-settings {display:grid;gap:16px;font-size:15px;text-align:left}
+.sound-settings section {display:grid;min-width:0;gap:10px;align-content:start}
+.audio-heading,.audio-row,.voice-choice {display:flex;align-items:center;gap:10px}
+.audio-heading {color:var(--jade);font-weight:700;font-size:16px;gap:7px}
+.sound-settings button {min-height:40px;border-radius:12px}
+.sound-settings [role=switch] {
+  margin-left:auto;min-height:29px;width:55px;border-radius:18px;font-size:13px;gap:4px;
+  background:#786956;color:white
+}
+.sound-settings [role=switch]::before {
+  content:"";display:block;width:19px;height:19px;background:#fff7e5;border-radius:50%;
+  box-shadow:0 1px 2px #23180044
+}
+.sound-settings [aria-checked=true] {flex-direction:row-reverse;background:var(--jade)}
+.voice-choice {flex:1;gap:3px;border-radius:15px;padding:3px;background:#ac814526}
+.voice-choice button {flex:1}
+.voice-choice [aria-pressed=true] {background:var(--jade);color:white;box-shadow:0 2px 4px #40210d2e}
+.sound-settings #sample {flex:1;min-width:0;width:100%;height:40px;border-radius:12px;font:inherit}
+.sound-settings [data-audio=preview],.song-list button,.sound-settings #sample {
+  padding:0 12px;border:1px solid #c59652a6;background:#fffdf380;color:var(--ink)
+}
+.song-list {display:grid;grid-template-columns:repeat(3,1fr);gap:7px}
+.song-list button {padding:0 3px;font-size:14px}
+.song-list [aria-pressed=true] {color:var(--paper);background:var(--jade);border-color:var(--jade)}
+.volume label {color:var(--ink)}
+.volume input {min-width:40px;flex:1;margin:0;padding:0;height:32px;accent-color:var(--jade);cursor:pointer}
+.volume output {min-width:3.2em;text-align:right;font-variant-numeric:tabular-nums}
+.song-info {justify-content:space-between;font-size:13px;color:#725b40}
+.song-info a {color:var(--jade);text-underline-offset:3px}
+@media(max-height:480px) and (min-width:500px) and (orientation:landscape) {
+  #modal:has(.sound-settings) {width:min(94vw,680px);padding:15px 20px 12px}
+  #modal:has(.sound-settings) h2 {font-size:20px;margin-bottom:12px}
+  #modal:has(.sound-settings) .close {top:6px}
+  .sound-settings {grid-template-columns: .9fr 1.1fr;gap:7px 22px;font-size:14px}
+  .sound-settings section {gap:7px}
+  .sound-settings button {min-height:35px}
+  .sound-settings .audio-heading {font-size:15px}
+  .sound-settings section:first-child .audio-row {display:grid;grid-template-columns:minmax(0,1fr);gap:9px}
+  .song-list {gap:5px}
+  .song-list button {font-size:13px}
+  .song-info {grid-column:1 / -1}
+}
+@media(max-width:430px) {
+  header .round {font-size:14px}
+  .profile {min-width:0}
+  .profile .face {flex-shrink:0}
+  .profile>span:nth-child(2) {min-width:0;overflow:hidden}
+  .profile small {overflow:hidden}
+  #modal:has(.sound-settings) {padding:20px 16px 14px}
+  .sound-settings {font-size:14px}
+  .song-list button {font-size:13px}
+  #match-info #match-label {max-width:calc(100vw - 320px)}
+}
+@media(max-width:360px) {
+  header .round,body[data-screen=game] header .round {font-size:12.5px}
+  #match-info #match-label {display:none}
+}

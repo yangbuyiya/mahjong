@@ -26,7 +26,9 @@ body[data-screen=game] #notice {top:23dvh;padding:.55em .9em;font-size:14px}
 .interaction {display:grid;gap:12px;font-size:14px;color:var(--accent)}
 .interaction button {border-radius:12px;min-height:40px}
 .talk-tabs,.sayings,.targets,.gifts,.talk-prefs {display:grid;grid-template-columns:1fr 1fr;gap:8px}
-.talk-tabs {background:var(--glow);padding:4px;gap:4px;border-radius:15px}
+.talk-tabs {grid-template-columns:repeat(4,1fr);background:var(--glow);padding:4px;gap:4px;border-radius:15px}
+.phrase-pages {display:flex;align-items:center;justify-content:space-between;font-size:13px}
+.interaction .phrase-pages button {min-height:32px;padding:0 16px;background:var(--glow)}
 .talk-tabs button {min-height:34px}
 .talk-tabs button[aria-pressed=true],.targets button[aria-pressed=true] {
   background:var(--accent);color:#fff5d8;box-shadow:0 2px 4px #40210d2e
@@ -77,6 +79,7 @@ body[data-screen=game] #notice {top:23dvh;padding:.55em .9em;font-size:14px}
   .profile small {font-size:9px;max-width:8em;white-space:nowrap;gap:3px}
   #modal:has(.interaction) {padding:19px 14px 14px}
   .sayings button {font-size:13px;padding:6px;gap:4px}
+  .talk-tabs button {font-size:12px}
   .sayings svg {display:none}
   .talk-prefs button {font-size:12px}
 }
@@ -110,4 +113,10 @@ body[data-screen=game] #notice {top:23dvh;padding:.55em .9em;font-size:14px}
   .pos2 .person strong {max-width:5em}
   #match-info span {max-width:105px}
   .pos0 .person strong {max-width:4.5em}
+}
+@media(max-height:350px) and (orientation:landscape) {
+  .interaction {gap:5px}
+  .sayings {gap:4px}
+  .sayings button {min-height:31px}
+  .talk-prefs button {min-height:28px}
 }

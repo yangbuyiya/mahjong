@@ -1,4 +1,5 @@
 const shapes = {
+  settings: '<path d="M4 7h9m4 0h3M4 17h3m4 0h9"/><circle cx="15" cy="7" r="2.5"/><circle cx="9" cy="17" r="2.5"/>',
   voice: '<path d="M3 10v4m4.5-8v12M12 3v18m4.5-14v10M21 10v4"/>',
   chat: '<path d="M21 11c0 4.4-4 8-9 8a11 11 0 0 1-3-.4L4 21l1-5a7.8 7.8 0 0 1-2-5c0-4.4 4-8 9-8s9 3.6 9 8Z"/><path d="M8 11h.1M12 11h.1M16 11h.1"/>',
   music: '<path d="M9 17V6l12-3v12M9 10l12-3"/><ellipse cx="6" cy="18" rx="3" ry="2.5"/><ellipse cx="18" cy="16" rx="3" ry="2.5"/>',
@@ -37,7 +38,7 @@ export function dialog(title, body, formAction='') {
   el.innerHTML = `<button class="close" aria-label="关闭" data-do="close">${icon('close')}</button>
     <h2>${title}</h2><form data-action="${formAction}">${body}</form>`
   el.showModal()
-  el.querySelector('input')?.select()
+  el.querySelector('input:not([type=range])')?.select()
 }
 let ac
 let sound = localStorage.getItem('sound') !== 'off'

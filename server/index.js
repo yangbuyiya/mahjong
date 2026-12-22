@@ -1,10 +1,12 @@
 import { createServer as httpServer } from 'node:http'
 import { createReadStream } from 'node:fs'
-import { stat } from 'node:fs/promises'
+import { readFile, stat } from 'node:fs/promises'
 import { networkInterfaces } from 'node:os'
 import { extname } from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { pathToFileURL } from 'node:url'
+import { promisify } from 'node:util'
+import { gzip } from 'node:zlib'
 import { WebSocketServer } from 'ws'
 import { Rooms } from './rooms.js'
 
@@ -36,6 +38,38 @@ const mime = {
   '.mp3': 'audio/mpeg',
 }
 
+const textTypes = new Set(['.html', '.css', '.js', '.mjs', '.json', '.svg'])
+const compress = promisify(gzip)
+const compressed = new Map()
+
+function encoding(header = '', canCompress) {
+  const weights = new Map()
+  for (const part of header.toLowerCase().split(',')) {
+    const [name, q = '1'] = part.trim().split(/\s*;\s*q\s*=\s*/)
+    weights.set(name, Number(q))
+  }
+  const quality = weights.get('gzip') ?? weights.get('*') ?? 0
+  const identity = weights.get('identity')
+  if (canCompress && quality > 0 && quality >= (identity ?? 0)) return 'gzip'
+  if (identity === 0 || (identity === undefined && weights.get('*') === 0)) return null
+  return 'identity'
+}
+
+// Share in-flight work too. Only cache bounded text files, keyed without
+// query strings, and keep just one revision per file.
+function gzipBody(file, tag) {
+  const key = file.href
+  const entry = compressed.get(key)
+  if (entry?.tag === tag) return entry.body
+  if (compressed.size >= 48) compressed.delete(compressed.keys().next().value)
+  const body = readFile(file).then(compress).catch(error => {
+    if (compressed.get(key)?.body === body) compressed.delete(key)
+    throw error
+  })
+  compressed.set(key, { tag, body })
+  return body
+}
+
 // Only serve the public tree and the specific Three.js modules consumed by the client.
 function staticFile(url) {
   const path = decodeURIComponent(url.split('?')[0])
@@ -63,11 +97,23 @@ async function http(req, res) {
     if (file) {
       const info = await stat(file)
       if (!info.isFile()) return res.writeHead(404).end()
-      const tag = 'W/"' + info.size + '-' + info.mtimeMs + '"'
+      const ext = extname(file.pathname)
+      const text = textTypes.has(ext) && info.size <= 2 * 1024 * 1024
+      if (text) res.setHeader('Vary', 'Accept-Encoding')
+      const coding = encoding(req.headers['accept-encoding'], text)
+      if (!coding) return res.writeHead(406).end()
+      // The offline image builder normalizes mtime, so include filesystem
+      // change time to invalidate a same-size replacement on deployment.
+      const tag = `W/"${info.size}-${info.mtimeMs}-${info.ctimeMs}-${coding}"`
       res.setHeader('ETag', tag)
-      if (req.headers['if-none-match'] === tag) return res.writeHead(304).end()
-      res.writeHead(200, { 'Content-Type': mime[extname(file.pathname)], 'Content-Length': info.size })
+      const matches = req.headers['if-none-match']?.split(',').some(t =>
+        t.trim() === '*' || t.trim().replace(/^W\//, '') === tag.slice(2))
+      if (matches) return res.writeHead(304).end()
+      const body = coding === 'gzip' ? await gzipBody(file, tag) : null
+      if (body) res.setHeader('Content-Encoding', coding)
+      res.writeHead(200, { 'Content-Type': mime[ext], 'Content-Length': body?.length ?? info.size })
       if (req.method === 'HEAD') return res.end()
+      if (body) return res.end(body)
       await pipeline(createReadStream(file), res)
       return
     }
