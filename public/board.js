@@ -1,5 +1,7 @@
 import {face,tileSkin} from './tiles.js'
 
+const matchColor='#66deff'
+
 // Table coordinates are in tile widths, with +z towards the local player.
 function layout(s, w, h, art) {
   const span = Math.max(16,19*h/w)
@@ -57,14 +59,16 @@ function layout(s, w, h, art) {
 function flat(canvas,hunan){
   const c=canvas.getContext('2d')
   return {
-    draw({pieces,width,span,art},w,h){
+    draw({pieces,width,span,art},w,h,match){
       canvas.width=w*2;canvas.height=h*2
       c.translate(w,h);c.scale(w*2/width,h*2/span)
-      if(art)return art.drawFlat(c,pieces,width,span)
+      if(art)return art.drawFlat(c,pieces,width,span,match,matchColor)
       for(const {x,z,angle,tile,size,active,layer} of pieces) {
         c.save()
         c.translate(x,z-(layer?.16:0));c.rotate(angle);c.scale(size,size)
-        for(const [offset,color] of [[.21,'#1a332c88'],[.14,'#c5ab7e'],[0,tile<0?(hunan?'#a565b3':'#129174'):active?'#ffd789':'#fff9ea']]){
+        const same=tile===match
+        const fill=tile<0?(hunan?'#a565b3':'#129174'):same?matchColor:active?'#ffd789':'#fff9ea'
+        for(const [offset,color] of [[.21,'#1a332c88'],[.14,same&&active?'#ffd789':'#c5ab7e'],[0,fill]]){
           c.fillStyle=color;c.beginPath();c.roundRect(-.48,-.64+offset,.96,1.28,.09);c.fill()
         }
         if(tile>=0)c.drawImage(face(tile),-.48,-.64,.96,1.28)
@@ -111,6 +115,7 @@ function webgl(canvas,hunan,T,RoundedBoxGeometry) {
   }
   const jade=new T.MeshStandardMaterial({map:backTexture(),roughness:.29})
   const highlight=new T.MeshStandardMaterial({color:0xffc74a})
+  const matched=new T.MeshStandardMaterial({color:matchColor,roughness:.38})
   const front=new RoundedBoxGeometry(.99,1.29,.49,2,.09)
   const back=new RoundedBoxGeometry(.987,1.287,.235,2,.08)
   const plane=new T.PlaneGeometry(.94,1.218)
@@ -150,6 +155,19 @@ function webgl(canvas,hunan,T,RoundedBoxGeometry) {
     }
     return patterns.get(t)
   }
+  // Only public, face-up pieces are eligible. Keep the most recent discard's gold edge.
+  const exposed=[]
+  function tint(match) {
+    let changed=false
+    for(const {tile,body,base,active} of exposed){
+      const material=tile===match?matched:active?highlight:cream
+      if(body.material===material)continue
+      body.material=material
+      if(active)base.material=tile===match?highlight:jade
+      changed=true
+    }
+    return changed
+  }
   function makePiece({x,z,angle,size,tile,kind,active,layer=0}) {
     const stand=kind==='stand', down=kind==='down'||kind==='wall'
     const piece=new T.Group()
@@ -160,6 +178,7 @@ function webgl(canvas,hunan,T,RoundedBoxGeometry) {
     base.position.z=-.225
     box.add(body,base)
     if(tile>=0){
+      exposed.push({tile,body,base,active})
       const mark=new T.Mesh(plane,pattern(tile))
       mark.position.z=.338
       box.add(mark)
@@ -217,7 +236,11 @@ function webgl(canvas,hunan,T,RoundedBoxGeometry) {
       return !!effect
     },
     stopEffect,
-    draw({pieces,width,span,art:next},w,h) {
+    setMatch(tile) {
+      // A running drop or meld already owns the next frame.
+      if(tint(tile)&&!drop&&!effect)renderer.render(scene,camera)
+    },
+    draw({pieces,width,span,art:next},w,h,match) {
       cancelAnimationFrame(timer)
       if(art!==next)changeArt(next)
       if(sizeKey!==w+','+h){
@@ -231,6 +254,7 @@ function webgl(canvas,hunan,T,RoundedBoxGeometry) {
       }
       group.clear()
       meldMeshes.clear()
+      exposed.length=0
       let anim,key
       for(const piece of pieces){
         const mesh=makePiece(piece)
@@ -243,6 +267,7 @@ function webgl(canvas,hunan,T,RoundedBoxGeometry) {
           if(key!==prev && !matchMedia('(prefers-reduced-motion: reduce)').matches) anim=mesh
         }
       }
+      if(match!==null)tint(match)
       prev=key
       drop=anim&&!effect ? {mesh:anim,start:performance.now()} : null
       effect?.resize()
@@ -251,7 +276,7 @@ function webgl(canvas,hunan,T,RoundedBoxGeometry) {
     dispose(){
       stopEffect()
       cancelAnimationFrame(timer)
-      for(const obj of [cream,jade,highlight,front,back,plane,shadow,shadowPlane,...patterns.values()]){
+      for(const obj of [cream,jade,highlight,matched,front,back,plane,shadow,shadowPlane,...patterns.values()]){
         obj.map?.dispose();obj.dispose()
       }
       renderer.dispose()
@@ -262,7 +287,7 @@ function webgl(canvas,hunan,T,RoundedBoxGeometry) {
 
 export function createBoard(root,hunan) {
   let renderer,current,disposed=false
-  let drawnId,drawnWidth,drawnHeight,drawnArt
+  let drawnId,drawnWidth,drawnHeight,drawnLayout,drawnMatch,match=null
   function mount(){
     const canvas=document.createElement('canvas')
     root.replaceChildren(canvas)
@@ -272,12 +297,20 @@ export function createBoard(root,hunan) {
     if(!current||!renderer||disposed||document.hidden)return
     const w=root.clientWidth, h=root.clientHeight
     const art=tileSkin()
-    if(!w||!h||(drawnId===current.id&&drawnWidth===w&&drawnHeight===h&&drawnArt===art))return
-    renderer.draw(layout(current,w,h,art),w,h)
-    drawnArt=art
-    drawnId=current.id
-    drawnWidth=w
-    drawnHeight=h
+    if(!w||!h)return
+    if(drawnId===current.id&&drawnWidth===w&&drawnHeight===h&&drawnLayout.art===art){
+      if(drawnMatch===match)return
+      if(renderer.setMatch)renderer.setMatch(match)
+      else if(drawnLayout.pieces.some(p=>p.tile===drawnMatch||p.tile===match))
+        renderer.draw(drawnLayout,w,h,match)
+    } else {
+      drawnLayout=layout(current,w,h,art)
+      renderer.draw(drawnLayout,w,h,match)
+      drawnId=current.id
+      drawnWidth=w
+      drawnHeight=h
+    }
+    drawnMatch=match
   }
   const observer=new ResizeObserver(resize)
   observer.observe(root)
@@ -312,7 +345,16 @@ export function createBoard(root,hunan) {
       }
     },
     stopEffect(){renderer?.stopEffect?.()},
-    show(s){current=s;resize()},
+    show(s){
+      if(current?.id!==s.id)match=null
+      current=s
+      resize()
+    },
+    setMatch(tile){
+      if(disposed||match===tile)return
+      match=tile
+      resize()
+    },
     destroy(){
       disposed=true
       observer.disconnect()

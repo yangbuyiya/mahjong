@@ -4,6 +4,9 @@ import { createBoard } from './board.js'
 import { createWinDisplay } from './win/controller.js'
 import { createMeldCue } from './meld/controller.js'
 import { variants } from './themes.js'
+import { remind } from './guidance/countdown.js'
+import { showWaits } from './guidance/preview.js'
+import { showStatement } from './guidance/statement.js'
 
 const winds='东南西北', suits='万筒条'
 const pts=n=>n>0?'+'+n:n
@@ -32,11 +35,15 @@ function seats(){
 
 function drawHand(){
   const {hand,drawn,options:o}=state.game
+  const index=o?.discard && chosen.length===1 ? chosen[0] : null
+  const match=index===null ? null : hand[index]
+  board.setMatch(match)
+  showWaits(state,index)
   $('#hand').innerHTML=hand.map((t,i)=>{
     const selected=chosen.includes(i)
     const disabled=!o?.exchange && !o?.discard?.includes(t)
     const dim=o?.discard && disabled
-    return `<button data-do="tile" class="tile ${selected?'up':''} ${dim?'dim':''} ${drawn!==null&&i===hand.length-1?'drawn':''}"
+    return `<button data-do="tile" class="tile ${selected?'up':t===match?'same':''} ${dim?'dim':''} ${drawn!==null&&i===hand.length-1?'drawn':''}"
       aria-label="${tileName(t)}" aria-pressed="${selected}" data-index="${i}" data-tile="${t}" ${disabled?'disabled':''}>
       <img src="${picture(t)}" draggable="false" alt=""></button>`
   }).join('')
@@ -98,7 +105,8 @@ function result(){
       ${practice?'':'<span class="ready-state '+(p.nextReady&&p.online?'confirmed':'')+'">'+playerStatus(p)+'</span>'}
     </div>`).join('')}
     <div class="round-links">
-      <button class="minor" data-do="log">查看本局记录 ${icon('next')}</button>
+      ${g.statement?`<button class="minor" data-do="statement">${icon('book')}结算明细</button>`:''}
+      <button class="minor" data-do="log">牌局记录 ${icon('next')}</button>
       ${mode==='private'&&hostSeat===seat?`<button class="minor" data-do="roomVariants" title="下一局使用新玩法">${icon('swap')}切换玩法</button>`:''}
       ${mixed&&!missing&&hostSeat===seat&&!waitFriends?`<button class="minor" data-do="waitFriends" title="准备并在全员准备后腾出电脑座位">${icon('player')}等朋友</button>`:''}
       ${match&&!missing?'<button class="minor" data-do="rematch">重新匹配 '+icon('swap')+'</button>':''}
@@ -118,6 +126,7 @@ export function tick(){
     timer.textContent=left
     timer.classList.toggle('soon',left<=5)
   }
+  remind(state,left,timer)
   if(left)return ms-(left-1)*1000
 }
 export function updateTable(s,initialSnapshot) {
@@ -139,7 +148,8 @@ export function updateTable(s,initialSnapshot) {
   const resumed=initialSnapshot || !state
   const previous=state?.game
   state=s
-  deadline=s.deadline==null?0:Date.now()+s.deadline-s.now
+  const next=s.deadline==null?0:Date.now()+s.deadline-s.now
+  deadline=advanced || resumed ? next : Math.min(deadline,next)
   const auto=s.players[s.seat].trustee
   const trustee=$('[data-do=trustee]')
   trustee.hidden=g.phase==='over'
@@ -176,6 +186,7 @@ export function clearTable(){
   winDisplay?.destroy()
   winDisplay=null
   board?.destroy()
+  showWaits(null,null)
   state=board=null
   for(const id of ['results','hand','seats','controls','center','match-label','recent'])$('#'+id).replaceChildren()
 }
@@ -184,6 +195,7 @@ document.addEventListener('skinchange',()=>{
   // Repaint the existing choices only; updateTable would also reset the deadline.
   board.show(state)
   winDisplay.repaint()
+  if(state.game.options?.discard && chosen.length)showWaits(state,chosen[0])
   document.querySelectorAll('#hand img').forEach((img,i)=>img.src=picture(state.game.hand[i]))
   const recent=$('#recent img')
   if(recent && state.game.last)recent.src=picture(state.game.last.tile)
@@ -193,6 +205,7 @@ export function tableClick(target,send) {
   const o=g.options
   const type=target.dataset.do
   const index=Number(target.dataset.index)
+  if(type==='statement' && g.phase==='over' && g.statement)return showStatement(state)
   if(type==='log')return dialog('牌局记录','<article>'+g.logs.slice().reverse().map(line=>'<p>'+esc(line)+'</p>').join('')+'</article>')
   if(!o)return
   if(type==='tile'){

@@ -1,6 +1,7 @@
 import { $, dialog, icon } from './ui.js'
 import { tileName } from './tiles.js'
 import { setupAppearance } from './skin.js'
+import { canVibrate, vibrationEnabled, toggleVibration } from './guidance/countdown.js'
 import { recorded, classic, fun } from './sayings.js'
 import { voiceEnabled, voiceId, selectVoice, previewVoice, stopPreview, toggleVoice } from './voice.js'
 import {
@@ -27,10 +28,10 @@ function update() {
     el.setAttribute('aria-pressed', String(el.dataset.track === musicTrack))
   }
   panel.querySelector('[data-audio=preview]').disabled = !voiceEnabled()
-  for (const [key, on] of [['speech', voiceEnabled()], ['bgm', musicEnabled()]]) {
+  for (const [key, on] of [['speech', voiceEnabled()], ['bgm', musicEnabled()], ['vibration', vibrationEnabled]]) {
     const button = panel.querySelector('[data-audio=' + key + ']')
     button.setAttribute('aria-checked', String(on))
-    button.textContent = on ? '开' : '关'
+    button.textContent = button.disabled ? '不支持' : on ? '开' : '关'
   }
   panel.querySelector('.track-info').textContent =
     (musicEnabled() ? '当前曲目 · ' : '已关闭 · ') + tracks[currentTrack()]
@@ -52,6 +53,12 @@ export function soundSettings() {
       <div class="audio-row">
         <select id="sample" aria-label="选择试听内容"></select>
         <button type="button" data-audio="preview">${icon('sound')}试听</button>
+      </div>
+      <div class="audio-heading" title="需要你操作时，最后 5 秒每秒轻振一次">
+        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+          <rect x="7" y="3" width="10" height="18" rx="2"/><path d="M3 8v8m18-8v8m-10 2h2"/>
+        </svg>倒计时震动 <small>最后 5 秒</small>
+        <button type="button" role="switch" aria-label="倒计时震动" data-audio="vibration" ${canVibrate?'':'disabled'}></button>
       </div>
     </section>
     <section>
@@ -113,6 +120,7 @@ export function soundSettings() {
       case 'preview': previewVoice(sample.value); return
       case 'speech': toggleVoice(); break
       case 'bgm': toggleMusic(); break
+      case 'vibration': toggleVibration(); break
     }
     update()
   }

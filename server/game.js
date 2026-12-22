@@ -1,13 +1,12 @@
 import { randomInt } from 'node:crypto'
 import { createWinEvent } from './win-event.js'
+import { counts, dragon, runs, suitOf, winningHand } from '../public/rules/hand.js'
+import { handWaits } from '../public/rules/waits.js'
 
 const seats = [0, 1, 2, 3]
 const wind = '东南西北'
 const suits = '万筒条'
-const dragon = 27
-const suitOf = t => Math.floor(t / 9)
 const nameOf = t => t === dragon ? '红中' : '一二三四五六七八九'[t % 9] + suits[suitOf(t)]
-const isJiang = t => [1, 4, 7].includes(t % 9)
 const birdSeat = t => (t % 9) % 4
 const redHit = t => t === dragon || birdSeat(t) === 0
 const sort = hand => hand.sort((a, b) => a - b)
@@ -31,88 +30,9 @@ export function createGame(variant = 'sichuan') {
     variant, wall, players, birds: [], step: 1, phase: exchange ? 'exchange' : 'turn',
     turn: 0, drawn: null, last: null, direction: exchange ? randomInt(1, 4) : null,
     robKong: false, afterCall: false, call: null, win: null,
+    statement: { winners: [], transfers: [] },
     logs: [exchange ? '东家坐庄，请选三张同花色的牌' : '东家坐庄，先出牌'],
   }
-}
-
-function counts(tiles) {
-  const bins = Array(28).fill(0)
-  for (const tile of tiles) bins[tile]++
-  return bins
-}
-
-function runs(t) {
-  const starts = []
-  for (let s = t - 2; s <= t; s++) {
-    if (suitOf(s) === suitOf(t) && s % 9 <= 6) starts.push(s)
-  }
-  return starts
-}
-
-// Resolve the first remaining natural tile. A wildcard may fill the beginning,
-// middle or end of a run, but a run must stay in one suit.
-function sets(bins, wild) {
-  const t = bins.findIndex(n => n > 0)
-  if (t === -1) return wild % 3 === 0
-  const n = Math.min(3, bins[t])
-  if (n + wild >= 3) {
-    const rest = bins.slice()
-    rest[t] -= n
-    if (sets(rest, wild - (3 - n))) return true
-  }
-  for (const start of runs(t)) {
-    if (t !== start && !wild) continue
-    const rest = bins.slice()
-    let left = wild
-    for (let j = start; j < start + 3; j++) {
-      if (rest[j]) rest[j]--
-      else left--
-    }
-    if (left >= 0 && sets(rest, left)) return true
-  }
-  return false
-}
-
-function normalHand(bins, wild, requireJiang) {
-  if (wild >= 2 && sets(bins, wild - 2)) return true
-  for (let t = 0; t < bins.length; t++) {
-    if (!bins[t] || bins[t] + wild < 2 || (requireJiang && !isJiang(t))) continue
-    const rest = bins.slice()
-    const n = Math.min(2, bins[t])
-    rest[t] -= n
-    if (sets(rest, wild - (2 - n))) return true
-  }
-  return false
-}
-
-function winningHand(variant, player, tiles) {
-  if (tiles.length !== 14 - 3 * player.melds.length ||
-      tiles.some(t => suitOf(t) === player.lack)) return null
-  const bins = counts(tiles)
-  const wild = bins.pop()
-  const pairs = !player.melds.length && bins.filter(n => n % 2).length <= wild
-  if (variant === 'hongzhong') {
-    if (!pairs && !normalHand(bins, wild, false)) return null
-    return { points: 2, label: pairs ? '七对' : '平胡' }
-  }
-  const suit = suitOf(tiles[0])
-  const pure = tiles.every(t => suitOf(t) === suit) && player.melds.every(m => suitOf(m.tile) === suit)
-  const pungs = !player.melds.some(m => m.type === 'chi') &&
-    bins.every(n => [0, 2, 3].includes(n)) && bins.filter(n => n === 2).length === 1
-  if (variant === 'changsha') {
-    const jiang = tiles.every(isJiang) && player.melds.every(m => m.type !== 'chi' && isJiang(m.tile))
-    if (!jiang && !pairs && !normalHand(bins, 0, !pure && !pungs)) return null
-    const big = jiang ? '将将胡' : pairs ? '七对' : pure ? '清一色' : pungs ? '碰碰胡' : ''
-    return big ? { points: 6, label: '大胡 · ' + big } : { points: 1, label: '小胡' }
-  }
-  if (!pairs && !normalHand(bins, 0, false)) return null
-  let points = pairs ? 4 : pungs ? 2 : 1
-  let label = pairs ? '七对' : pungs ? '碰碰胡' : '平胡'
-  if (pure) {
-    points *= 4
-    label = label === '平胡' ? '清一色' : '清一色' + label
-  }
-  return { points, label }
 }
 
 function options(g, i) {
@@ -160,11 +80,13 @@ export function view(g, seat) {
     players: g.players.map(p => ({
       count: p.hand.length, lack: p.lack, discards: p.discards.slice(),
       melds: p.melds.map(m => ({ ...m })), won: p.won, score: p.score,
+      ...(p.selfDraw != null && { selfDraw: p.selfDraw }),
       ready: ['exchange', 'lack'].includes(g.phase) && !!p.choice,
     })),
     last: g.last && { ...g.last }, call: g.call && { ...g.call },
     win: g.win, options: options(g, seat), logs: g.logs.slice(),
     reason: g.reason, birds: g.birds.slice(),
+    ...(g.phase === 'over' && { statement: structuredClone(g.statement) }),
   }
 }
 
@@ -240,11 +162,13 @@ function next(g, from) {
   draw(g, i)
 }
 
-function pay(g, recipient, payers, amount) {
-  for (const i of payers) g.players[i].score -= amount
-  const gain = payers.length * amount
-  g.players[recipient].score += gain
-  return gain
+// The same transfer both changes scores and supplies the end-of-hand statement.
+function pay(g, from, to, { type, tile, base, multiplier = 1, bonus = 0, hits = 0 }) {
+  const amount = base * multiplier + bonus
+  g.players[from].score -= amount
+  g.players[to].score += amount
+  g.statement.transfers.push({ seq: g.call.seq, from, to, type, tile, base, multiplier, bonus, hits, amount })
+  return amount
 }
 
 // Reveal one shared pair of birds per winning event, even with several winners.
@@ -256,22 +180,29 @@ function birds(g) {
   g.logs.push((g.variant === 'changsha' ? '扎鸟' : '抓鸟') + ' · ' + (names.join('、') || '无余牌'))
 }
 
-function win(g, i, from) {
+function win(g, i, from, tile) {
   const p = g.players[i]
-  const self = i === from
-  const { points, label } = winningHand(g.variant, p, self ? p.hand : [...p.hand, g.last.tile])
+  const self = from === null
+  const { seq, type } = g.call
+  // draw() appends the actual tile. Copy before sorting the winner's hand.
+  const hand = self ? p.hand.slice() : [...p.hand, tile]
+  const { base, multiplier, label } = winningHand(g.variant, p, hand)
+  const melds = p.melds.map(m => ({ ...m }))
+  g.statement.winners.push({ seq, seat: i, hand, melds, tile, type, label, base, multiplier })
+  if (self && tile !== null) p.selfDraw = tile
   p.won = true
   const payers = self ? active(g) : [from]
   let gain = 0
   for (const payer of payers) {
-    let due = points
+    const rate = { type, tile, base, multiplier }
     if (g.variant === 'changsha') {
-      const hits = g.birds.filter(t => [i, payer].includes(birdSeat(t))).length
-      due *= 2 ** hits
+      rate.hits = g.birds.filter(t => [i, payer].includes(birdSeat(t))).length
+      rate.multiplier *= 2 ** rate.hits
     } else if (g.variant === 'hongzhong') {
-      due += g.birds.filter(redHit).length
-    } else if (self) due++
-    gain += pay(g, i, [payer], due)
+      rate.hits = g.birds.filter(redHit).length
+      rate.bonus = rate.hits
+    } else if (self) rate.bonus = 1
+    gain += pay(g, payer, i, rate)
   }
   const how = self
     ? (g.drawn === null ? '起手自摸' : '自摸' + nameOf(g.drawn))
@@ -285,8 +216,8 @@ function presentWin(g, winners, from) {
   const tile = self ? g.drawn : g.last.tile
   const before = g.players.map(p => p.score)
   birds(g)
-  for (const i of winners) win(g, i, from ?? i)
   announce(g, self ? 'zimo' : g.robKong ? 'qiangganghu' : 'hu')
+  for (const i of winners) win(g, i, from, tile)
   g.win = createWinEvent({
     call: g.call, tile, from, winners, before, after: g.players.map(p => p.score),
   })
@@ -318,10 +249,12 @@ function kong(g, i, type, tile) {
   }
   sort(p.hand)
   const payers = type === 'gang' ? [g.last.seat] : active(g).filter(j => j !== i)
-  const gain = pay(g, i, payers, type === 'buGang' ? 1 : 2)
+  announce(g, type === 'anGang' ? 'anGang' : 'gang')
+  const base = type === 'buGang' ? 1 : 2
+  let gain = 0
+  for (const payer of payers) gain += pay(g, payer, i, { type, tile, base })
   const label = { gang: '明杠', buGang: '补杠', anGang: '暗杠' }[type]
   g.logs.push(wind[i] + '家' + label + nameOf(tile) + ' +' + gain)
-  announce(g, type === 'anGang' ? 'anGang' : 'gang')
   g.last = null
   g.robKong = false
   draw(g, i)
@@ -414,22 +347,8 @@ function strength(bins, tile) {
 }
 
 function waits(variant, p, discard) {
-  const tiles = p.hand.slice()
-  remove(tiles, discard)
-  if (tiles.some(t => suitOf(t) === p.lack)) return 0
-  const bins = counts(tiles)
-  for (const m of p.melds) {
-    if (m.type === 'chi') {
-      for (let t = m.tile; t < m.tile + 3; t++) bins[t]++
-    } else bins[m.tile] += m.type === 'peng' ? 3 : 4
-  }
-  bins[discard]++
-  let outs = 0
-  const types = variant === 'hongzhong' ? 28 : 27
-  for (let t = 0; t < types; t++) {
-    if (bins[t] < 4 && winningHand(variant, p, [...tiles, t])) outs += 4 - bins[t]
-  }
-  return outs
+  return handWaits(variant, p, p.hand, p.hand.indexOf(discard))
+    .reduce((outs, wait) => outs + wait.remaining, 0)
 }
 
 export function autoAction(g, seat) {

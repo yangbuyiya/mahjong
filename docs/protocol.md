@@ -43,17 +43,24 @@ create、practice、match 请求可带 variant。仅支持 sichuan（默认）�
 {
  variant:string, birds:number[], phase:"exchange"|"lack"|"turn"|"claim"|"win"|"over", turn:number, remaining:number,
  hand:number[], drawn:number|null, // 已含在手牌中，摸牌放最后
- players:[{ count:number, lack:number|null, discards:number[], melds:[{type:"chi"|"peng"|"gang"|"anGang"|"buGang",tile:number}], won:boolean,score:number,ready:boolean }],
+ players:[{ count:number, lack:number|null, discards:number[], melds:[{type:"chi"|"peng"|"gang"|"anGang"|"buGang",tile:number}], won:boolean,score:number,ready:boolean,selfDraw?:number }],
  last:{seat:number,tile:number}|null, // 最近弃牌或待响应的牌
  call:null|{seq:number,type:"discard",tile:number}|{seq:number,type:"chi"|"peng"|"gang"|"anGang"|"hu"|"zimo"|"qiangganghu"},
  win:null|{seq:number,type:"hu"|"zimo"|"qiangganghu",tile:number|null,from:number|null,winners:number[],deltas:number[]},
  options:null|{exchange?:true,lack?:true,discard?:number[],chi?:number[],peng?:true,gang?:number[],hu?:true,pass?:true},
  logs:string[], // 最新在最后，座位按东南西北
- reason?:string
+ reason?:string,
+ statement?:{winners:Winner[],transfers:Transfer[]} // 仅 over
 }
 ```
 
 action 为 {type:"exchange",tiles:number[]}、{type:"lack",suit:number}、{type:"discard",tile:number}、{type:"gang",tile:number}、{type:"chi",tile:number}、{type:"peng"|"hu"|"pass"}。吃牌的 tile 表示顺子最小牌。界面根据 options 展示。引擎用 createGame(variant) 选定玩法。
+
+## 选牌预览
+
+客户端调用 `waitHints(game,seat,index)`，使用本人收到的局面、本人绝对座号和本次选中的手牌索引。只在 `turn`、本人有合法弃牌且有余牌时计算，返回 `[{tile,remaining}]` 或空数组。局面顶层的 `game.remaining` 是剩余牌墙总数，听口中的 `remaining` 是该牌最多还未见的张数。预选没有对应的 WebSocket 消息，最终出牌仍由服务器校验。
+
+本人 `hand` 已含 `drawn` 和待弃牌。四家 `discards`、`melds` 按实际张数计算，`last` 不另计。已经公开明确自摸牌的座位保留 `selfDraw`，用于血战后续听口计算及重连恢复。起手自摸和其他胡法省略该字段。不会返回对手未公开的手牌或牌墙内容。
 
 ## 胡牌展示
 
@@ -81,6 +88,29 @@ action 为 {type:"exchange",tiles:number[]}、{type:"lack",suit:number}、{type:
 - 以 `code + round + seq` 去重。所有人共用一个 2000 毫秒窗口，重连、刷新或切换托管时沿用截止时间。剩余时间最多为 `max(0, winEndsAt - now)`。本地到期后等待新快照，不发送确认或恢复指令。
 - 展示期间 `deadline` 与 `game.options` 都为 `null`。服务器拒绝手动操作、互动、提前准备、换玩法和换桌，暂停托管及电脑行动，仍允许切换本人托管、离开及重连。
 - 房间定时器到期后校验房间、局号、步号与阶段，调用仅供服务端使用的 `resumeWin(g)`。下一阶段重新分配 `id`，清空 `game.win` 和 `winEndsAt`，保留 `game.call`、日志及座位 `won`。若继续摸打，操作时限与电脑行动间隔从此时重新计算。否则进入 `over`，再开放结算和续局。没有新胡牌的流局直接进入 `over`。
+
+## 终局明细
+
+只有 `game.phase="over"` 时才返回 `game.statement`。所有座位收到同一份明细。血战尚未结束、胡牌暂停和下一局均省略该字段。无胡牌的流局返回空的 `winners`，已实际发生的杠分仍列在 `transfers` 中。
+
+```ts
+type WinType = "hu" | "zimo" | "qiangganghu"
+type Meld = { type: "chi" | "peng" | "gang" | "anGang" | "buGang", tile: number }
+type Winner = {
+  seq: number, seat: number, hand: number[], melds: Meld[],
+  tile: number | null, type: WinType, label: string, base: number, multiplier: number
+}
+type Transfer = {
+  seq: number, from: number, to: number, amount: number,
+  type: WinType | "gang" | "anGang" | "buGang", tile: number | null,
+  base: number, multiplier: number, hits: number, bonus: number
+}
+```
+
+- `seq` 对应该批公开动作的 `call.seq`，多响共用一个序号。明细里的 `gang` 仅指明杠，补杠单列为 `buGang`。所有座号都按东南西北排列。
+- 每位胡家的 `hand` 只含成胡时的暗手和一张胡牌，末尾是实际胡牌。起手自摸时 `tile=null`。已亮组合单列在 `melds`，格式与座位相同。未胡者不在明细中公开暗手。
+- 每笔 `from` 向 `to` 支付 `amount = base × multiplier + bonus`。赢家的 `multiplier` 表示牌型倍数，逐笔的 `multiplier` 含当笔鸟分倍数。四川清一色乘 4，自摸每笔另加 1。长沙的 `hits` 按收付双方计算，每命中一只鸟翻倍。红中玩法每笔 `bonus` 等于中鸟数。没有加成时倍数为 1，命中数和加分为 0。
+- 旧版快照可能不含明细，客户端继续提供结算和续局操作。服务端从不接受客户端提交的胡家、手牌或支付金额。
 
 ## 公开语音播报
 

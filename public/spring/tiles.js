@@ -142,7 +142,7 @@ function metrics(width,k,discards) {
   }
 }
 
-function drawFlat(c,pieces,width,span) {
+function drawFlat(c,pieces,width,span,match,matchColor) {
   // Same 22° field of view and tilt as the Three.js camera. Affine projection
   // per tile keeps the fallback free of the cost of a software 3D renderer.
   const height=span*(width/span<1.45?1:.91)
@@ -179,8 +179,9 @@ function drawFlat(c,pieces,width,span) {
     if(!layer)plate(-.06,'#19000081')
     plate(0,hidden?'#e2bb88':'#8c0600')
     plate(lift*.53,'#ffbd51')
-    plate(lift*.66,hidden?'#610500':'#c0996d')
-    plate(lift,hidden?'#890600':active?'#ffc749':'#fff1d8',hidden?back():face(tile))
+    const same=tile===match
+    plate(lift*.66,hidden?'#610500':same&&active?'#ffc749':'#c0996d')
+    plate(lift,hidden?'#890600':same?matchColor:active?'#ffc749':'#fff1d8',hidden?back():face(tile))
     c.restore()
   }
 }

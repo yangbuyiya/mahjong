@@ -7,6 +7,7 @@
 .sound-settings section {display:grid;min-width:0;gap:10px;align-content:start}
 .audio-heading,.audio-row,.choice-buttons {display:flex;align-items:center;gap:10px}
 .audio-heading {color:var(--jade);font-weight:700;font-size:16px;gap:7px}
+.audio-heading small {font-size:12px;color:#725b40;font-weight:400}
 .sound-settings button {min-height:40px;border-radius:12px}
 .sound-settings [role=switch] {
   margin-left:auto;min-height:29px;width:55px;border-radius:18px;font-size:13px;gap:4px;
@@ -17,6 +18,17 @@
   box-shadow:0 1px 2px #23180044
 }
 .sound-settings [aria-checked=true] {flex-direction:row-reverse;background:var(--jade)}
+.sound-settings [role=switch]:disabled {color:#725b40;background:#ac814526;opacity:1}
+.sound-settings [role=switch]:disabled::before {display:none}
+#center .dial:has(#timer.urgent) {
+  border-color:#fff2b9;
+  box-shadow:0 0 0 .23em #ed521c,0 0 1.6em .34em #ff8b22c9,inset 0 0 1.6em #ff6d2b88
+}
+#timer.urgent {color:#ffdf8b;text-shadow:0 0 .36em #ff4200,0 .04em .08em #6a1100}
+@media(prefers-reduced-motion:no-preference) {
+  #timer.urgent {animation:countdown-pulse 1s ease-out 5}
+  @keyframes countdown-pulse {15% {scale:1.18} 50% {scale:1}}
+}
 .choice-buttons {flex:1;gap:3px;border-radius:15px;padding:3px;background:#ac814526}
 .choice-buttons button {flex:1}
 .choice-buttons [aria-pressed=true] {background:var(--jade);color:white;box-shadow:0 2px 4px #40210d2e}
@@ -40,10 +52,15 @@
   .sound-settings section {gap:7px}
   .sound-settings button {min-height:35px}
   .sound-settings .audio-heading {font-size:15px}
+  .sound-settings .audio-heading:has([data-audio=vibration]) {gap:4px;font-size:14px}
+  .audio-heading small {font-size:11px}
   .sound-settings section:first-child .audio-row {display:grid;grid-template-columns:minmax(0,1fr);gap:9px}
   .song-list {gap:5px}
   .song-list button {font-size:13px}
   .song-info {grid-column:1 / -1}
+}
+@media(max-width:550px) and (orientation:landscape) {
+  .audio-heading small {display:none}
 }
 @media(max-width:430px) {
   header .round {font-size:14px}
