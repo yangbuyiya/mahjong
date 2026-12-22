@@ -1,4 +1,5 @@
 import { randomInt } from 'node:crypto'
+import { createWinEvent } from './win-event.js'
 
 const seats = [0, 1, 2, 3]
 const wind = '东南西北'
@@ -29,7 +30,7 @@ export function createGame(variant = 'sichuan') {
   return {
     variant, wall, players, birds: [], step: 1, phase: exchange ? 'exchange' : 'turn',
     turn: 0, drawn: null, last: null, direction: exchange ? randomInt(1, 4) : null,
-    robKong: false, afterCall: false, call: null,
+    robKong: false, afterCall: false, call: null, win: null,
     logs: [exchange ? '东家坐庄，请选三张同花色的牌' : '东家坐庄，先出牌'],
   }
 }
@@ -116,7 +117,7 @@ function winningHand(variant, player, tiles) {
 
 function options(g, i) {
   const p = g.players[i]
-  if (!p || p.won || p.choice || g.phase === 'over') return null
+  if (!p || p.won || p.choice || g.phase === 'over' || g.phase === 'win') return null
   if (g.phase === 'exchange') return { exchange: true }
   if (g.phase === 'lack') return { lack: true }
   if (g.phase === 'claim') {
@@ -162,7 +163,7 @@ export function view(g, seat) {
       ready: ['exchange', 'lack'].includes(g.phase) && !!p.choice,
     })),
     last: g.last && { ...g.last }, call: g.call && { ...g.call },
-    options: options(g, seat), logs: g.logs.slice(),
+    win: g.win, options: options(g, seat), logs: g.logs.slice(),
     reason: g.reason, birds: g.birds.slice(),
   }
 }
@@ -272,9 +273,38 @@ function win(g, i, from) {
     } else if (self) due++
     gain += pay(g, i, [payer], due)
   }
-  const how = self ? '自摸' : g.robKong ? '抢杠胡' : '胡'
-  const source = self ? '' : '（' + wind[from] + '家' + nameOf(g.last.tile) + '）'
-  g.logs.push(wind[i] + '家' + how + source + ' · ' + label + ' +' + gain)
+  const how = self
+    ? (g.drawn === null ? '起手自摸' : '自摸' + nameOf(g.drawn))
+    : (g.robKong ? '抢杠胡' : '胡') + '（' + wind[from] + '家' + nameOf(g.last.tile) + '）'
+  g.logs.push(wind[i] + '家' + how + ' · ' + label + ' +' + gain)
+}
+
+// Settle once, then leave the wall untouched until the room releases the turn.
+function presentWin(g, winners, from) {
+  const self = from === null
+  const tile = self ? g.drawn : g.last.tile
+  const before = g.players.map(p => p.score)
+  birds(g)
+  for (const i of winners) win(g, i, from ?? i)
+  announce(g, self ? 'zimo' : g.robKong ? 'qiangganghu' : 'hu')
+  g.win = createWinEvent({
+    call: g.call, tile, from, winners, before, after: g.players.map(p => p.score),
+  })
+  if (self) {
+    sort(g.players[winners[0]].hand)
+    g.last = null
+  }
+  g.drawn = null
+  g.robKong = false
+  advance(g, 'win')
+}
+
+// Only the room timer calls this. It is deliberately not a player action.
+export function resumeWin(g) {
+  if (g.phase !== 'win') return
+  const { from, winners } = g.win
+  g.win = null
+  next(g, from ?? winners[0])
 }
 
 function kong(g, i, type, tile) {
@@ -308,11 +338,7 @@ function resolve(g) {
       sort(source.hand)
       source.discards.push(tile)
     }
-    birds(g)
-    for (const i of winners) win(g, i, seat)
-    announce(g, g.robKong ? 'qiangganghu' : 'hu')
-    g.robKong = false
-    return next(g, seat)
+    return presentWin(g, winners, seat)
   }
   if (g.robKong) return kong(g, seat, 'buGang', tile)
   // Only one opponent can hold two or more copies of this tile.
@@ -342,15 +368,8 @@ function resolve(g) {
 
 function move(g, i, type, tile) {
   const p = g.players[i]
+  if (type === 'hu') return presentWin(g, [i], null)
   g.drawn = null
-  if (type === 'hu') {
-    birds(g)
-    win(g, i, i)
-    announce(g, 'zimo')
-    sort(p.hand)
-    g.last = null
-    return next(g, i)
-  }
   if (type === 'gang') {
     if (p.hand.filter(t => t === tile).length === 4) return kong(g, i, 'anGang', tile)
     g.robKong = true

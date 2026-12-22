@@ -41,7 +41,7 @@ function layout(s, w, h, art) {
     if(k!==0) for(let i=0;i<p.count;i++){
       put(pos+(i+.5)*handScale,edge,p.won?'down':'stand',-1,handScale*.983)
     }
-    const last=s.game.last
+    const last=s.game.phase==='win' ? null : s.game.last
     const limit=wall ? wallLimit : edge-.82
     const scale=Math.min(.84, (limit-gap)/(Math.max(rows,Math.ceil(p.discards.length/columns))*1.35))
     p.discards.forEach((t,i)=>{
@@ -79,6 +79,7 @@ function webgl(canvas,hunan,T,RoundedBoxGeometry) {
   renderer.setPixelRatio(Math.min(2,window.devicePixelRatio||1))
   const scene=new T.Scene()
   const camera=new T.PerspectiveCamera(22,1,.1,300)
+  scene.add(camera)
   const light=new T.DirectionalLight(0xfff4dd,2.1)
   light.position.set(-7,14,6)
   scene.add(new T.HemisphereLight(0xfffaff,0xc6dedd,1.92),light)
@@ -183,8 +184,37 @@ function webgl(canvas,hunan,T,RoundedBoxGeometry) {
     group.add(piece)
     return box
   }
-  let timer,prev,sizeKey
+  let timer,prev,sizeKey,drop,effect
+  function stopEffect(){
+    if(!effect)return
+    cancelAnimationFrame(timer)
+    effect.dispose()
+    effect=null
+    renderer.render(scene,camera)
+  }
+  function frame(){
+    if(drop){
+      const t=Math.min(1,(performance.now()-drop.start)/205)
+      drop.mesh.position.y=.35+(1-t)**2*2.4
+      drop.mesh.rotation.x=-Math.PI/2-(1-t)*.6
+      if(t===1)drop=null
+    }
+    if(effect && !effect.update())return stopEffect()
+    renderer.render(scene,camera)
+    if(drop||effect)timer=requestAnimationFrame(frame)
+  }
   return {
+    canAnimate:()=>!renderer.getContext().isContextLost(),
+    startEffect(create,options) {
+      stopEffect()
+      cancelAnimationFrame(timer)
+      drop=null
+      effect=create({ T,camera,canvas,hunan,RoundedBoxGeometry,...options })
+      effect.resize()
+      frame()
+      return !!effect
+    },
+    stopEffect,
     draw({pieces,width,span,art:next},w,h) {
       cancelAnimationFrame(timer)
       if(art!==next)changeArt(next)
@@ -207,19 +237,12 @@ function webgl(canvas,hunan,T,RoundedBoxGeometry) {
         }
       }
       prev=key
-      const start=performance.now()
-      function frame(){
-        if(anim){
-          const t=Math.min(1,(performance.now()-start)/205)
-          anim.position.y=.35+(1-t)**2*2.4
-          anim.rotation.x=-Math.PI/2-(1-t)*.6
-          if(t<1)timer=requestAnimationFrame(frame)
-        }
-        renderer.render(scene,camera)
-      }
+      drop=anim&&!effect ? {mesh:anim,start:performance.now()} : null
+      effect?.resize()
       frame()
     },
     dispose(){
+      stopEffect()
       cancelAnimationFrame(timer)
       for(const obj of [cream,jade,highlight,front,back,plane,shadow,shadowPlane,...patterns.values()]){
         obj.map?.dispose();obj.dispose()
@@ -269,8 +292,19 @@ export function createBoard(root,hunan) {
     }
     resize()
   }
-  start()
+  const ready=start()
   return {
+    ready,
+    canAnimate:()=>!disposed&&!!renderer?.canAnimate?.(),
+    startEffect(create,options){
+      try { return renderer?.startEffect?.(create,options) }
+      catch(error) {
+        renderer?.stopEffect?.()
+        console.warn('胡牌特效不可用，使用简洁显示',error)
+        return false
+      }
+    },
+    stopEffect(){renderer?.stopEffect?.()},
     show(s){current=s;resize()},
     destroy(){
       disposed=true

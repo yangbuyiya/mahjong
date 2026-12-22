@@ -45,7 +45,7 @@ export function soundSettings() {
       <div class="audio-heading">${icon('voice')}语音播报
         <button type="button" role="switch" aria-label="语音播报" data-audio="speech"></button>
       </div>
-      <div class="voice-choice" role="group" aria-label="报牌音色">
+      <div class="choice-buttons" role="group" aria-label="报牌音色">
         <button type="button" data-voice="female">女声</button>
         <button type="button" data-voice="male">男声</button>
       </div>
@@ -78,6 +78,13 @@ export function soundSettings() {
       <button type="button" data-skin-choice="spring">
         <span aria-hidden="true">福</span>鸿运新春
       </button>
+    </div>
+    <div class="win-preference">
+      <strong>胡牌提示</strong>
+      <div class="choice-buttons" role="group" aria-label="胡牌提示">
+        <button type="button" data-win-display="3d">3D 特效</button>
+        <button type="button" data-win-display="simple">简洁显示</button>
+      </div>
     </div>
     <p role="status"></p>
     <button type="button" data-skin-detail hidden>查看红漆白玉牌面 ${icon('next')}</button>

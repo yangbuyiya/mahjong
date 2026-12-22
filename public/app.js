@@ -1,5 +1,5 @@
 import { $, esc, icon, play, dialog, toast, audioButton } from './ui.js'
-import { updateTable, clearTable, tableClick, tick } from './table.js'
+import { updateTable, clearTable, tableClick, tick, suspendTable } from './table.js'
 import { variants, choose, selector, variant, regionalRules, onlineRules } from './themes.js'
 import { toggleMusic, resumeMusic } from './music.js'
 import { hearTable, preloadCalls, resetVoice, toggleVoice } from './voice.js'
@@ -26,6 +26,7 @@ function send(type, fields={}) {
   if (type === 'practice') preloadCalls()
 }
 function connect() {
+  let initialSnapshot=true
   socket = new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/ws')
   socket.onopen = () => socket.send(JSON.stringify({
     type:'hello', token:sessionStorage.getItem('session'), name:$('#name').textContent,
@@ -49,7 +50,8 @@ function connect() {
         $('#net').title=$('#net').textContent
         break
       case 'state':
-        render(message)
+        render(message,initialSnapshot)
+        initialSnapshot=false
         hearTable(message)
         if(first && invitation && state.screen==='lobby') join(invitation)
         first=false
@@ -65,6 +67,7 @@ function connect() {
   }
   socket.onclose = e => {
     resetVoice()
+    suspendTable()
     clearInteractions()
     ready=false
     $('#net').textContent='连接断开'
@@ -129,14 +132,16 @@ function waiting(s) {
     ${queue?'<button class="ivory" data-do="cancel">取消匹配</button>':''}
   </div>`
 }
-function render(s) {
+function render(s,initialSnapshot) {
   const game=s.screen==='game', lobby=s.screen==='lobby'
   if(state?.id!==s.id && $('#modal .sequences')) $('#modal').close()
   const changed = s.variant && s.variant!==variant
   if (changed) choose(s.variant)
-  if (s.game?.phase==='over' && state?.game?.phase!=='over') {
+  if (['win','over'].includes(s.game?.phase) && state?.id!==s.id) {
     clearInteractions()
+    $('#skin-detail').close()
     $('#modal').close()
+    $('#notice').classList.remove('show')
   }
   if (s.screen!==state?.screen || $('#modal form')?.dataset.action==='name') $('#modal').close()
   if (state?.game && (!game || state.code!==s.code || state.round!==s.round ||
@@ -158,7 +163,7 @@ function render(s) {
   }
   if (changed || s.screen!==state?.screen) syncSkin()
   if (!game&&!lobby) waiting(s)
-  if (game) updateTable(s)
+  if (game) updateTable(s,initialSnapshot)
   state=s
   updateClock()
 }
@@ -177,6 +182,7 @@ document.addEventListener('click', async e=>{
   const button=e.target.closest('button')
   if(!button || button.disabled) return
   const action=button.dataset.do
+  if (state?.game?.phase==='win' && !['exit','leave','close','voice','music','sound','full','trustee'].includes(action)) return
   if(action!=='sound') play()
   switch(action) {
     case 'sound': audioButton(true); play([440,660]);break

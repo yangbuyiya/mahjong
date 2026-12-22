@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { createGame, act, autoAction, view } from '../server/game.js'
+import { createGame, act, autoAction, resumeWin, view } from '../server/game.js'
 
 const seats = [0, 1, 2, 3]
 const hu = { type: 'hu' }
@@ -112,6 +112,9 @@ test('长沙小胡 258 将且按落鸟双方分别翻倍，混色非将对子不
   for (const pair of [10, 13, 16]) {
     const g = turn('changsha', [...fourRuns, pair, pair])
     act(g, 0, hu)
+    assert.equal(g.phase, 'win')
+    assert.deepEqual(g.win, { seq: 1, type: 'zimo', tile: null, from: null, winners: [0], deltas: [8, -4, -2, -2] })
+    resumeWin(g)
     assert.equal(g.phase, 'over')
     assert.deepEqual(g.birds, [0, 1])
     assert.deepEqual(scores(g), [8, -4, -2, -2])
@@ -146,7 +149,14 @@ test('长沙一炮多响共用两鸟，压过碰杠，抢补杠后不收杠分',
   act(g, 3, peng)
   act(g, 1, hu)
   assert.equal(g.phase, 'claim')
+  assert.equal(view(g, 2).win, null)
+  assert.deepEqual(g.birds, [])
   act(g, 2, hu)
+  assert.equal(g.phase, 'win')
+  assert.deepEqual(g.win, { seq: 2, type: 'hu', tile: 2, from: 0, winners: [1, 2], deltas: [-6, 4, 2, 0] })
+  assert.deepEqual(g.birds, [0, 1])
+  resumeWin(g)
+  assert.deepEqual(g.wall, [3, 2])
   assert.equal(g.phase, 'over')
   assert.equal(g.reason, '一炮多响')
   assert.deepEqual(g.birds, [0, 1])
@@ -158,6 +168,9 @@ test('长沙一炮多响共用两鸟，压过碰杠，抢补杠后不收杠分',
   act(rob, 0, gang(2))
   assert.deepEqual(view(rob, 1).options, { hu: true, pass: true })
   act(rob, 1, hu)
+  assert.deepEqual(rob.win, { seq: 1, type: 'qiangganghu', tile: 2, from: 0, winners: [1], deltas: [-1, 1, 0, 0] })
+  resumeWin(rob)
+  assert.equal(rob.phase, 'over')
   assert.deepEqual(scores(rob), [-1, 1, 0, 0])
   assert.equal(rob.players[0].melds[0].type, 'peng')
   assert.deepEqual(rob.birds, [3])
@@ -177,6 +190,10 @@ test('红中补顺子首尾和中间、刻子、将、七对，拒绝不能组�
     g.wall = [7, 27, 8]
     assert.deepEqual(autoAction(g, 0), hu)
     act(g, 0, hu)
+    assert.equal(g.phase, 'win')
+    assert.deepEqual(g.win.deltas, [12, -4, -4, -4])
+    assert.deepEqual(view(g, 1).birds, [8, 27])
+    resumeWin(g)
     assert.equal(g.phase, 'over')
     assert.deepEqual(view(g, 0).birds, [8, 27])
     assert.deepEqual(scores(g), [12, -4, -4, -4])
@@ -219,6 +236,10 @@ for (const variant of ['changsha', 'hongzhong']) {
         assert.notEqual(i, undefined)
         act(g, i, autoAction(g, i))
         conserved(g)
+        if (g.phase === 'win') {
+          resumeWin(g)
+          conserved(g)
+        }
       }
       assert.equal(g.phase, 'over')
       assert.ok(!g.wall.length || g.players.some(p => p.won))

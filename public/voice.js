@@ -8,7 +8,7 @@ const recordings = new Map()
 let active = false
 
 export let voiceId = localStorage.getItem('voiceId') === 'male' ? 'male' : 'female'
-let context, room, lastSeq, phrase, phraseGain
+let context, roundKey, lastSeq, phrase, phraseGain
 let preview, previewSeq = 0
 let next = 0, generation = 0, chatGeneration = 0
 const playing = new Set()
@@ -101,7 +101,7 @@ function silence(dropAll = false) {
 }
 export function resetVoice() {
   active = false
-  room = null
+  roundKey = null
   lastSeq = 0
   silence()
 }
@@ -154,7 +154,7 @@ export function toggleChatVoice() {
   }
 }
 
-async function speak(key, isChat = false) {
+async function speak(key, isChat = false, remaining = Infinity) {
   if (!enabled || !context || document.hidden || (isChat && (!chat || phrase))) return
   const pack = packFor(key)
   if (!pack) return
@@ -175,8 +175,6 @@ async function speak(key, isChat = false) {
 
   const [offset, duration] = pack.clips[key]
   const now = context.currentTime
-  const source = context.createBufferSource()
-  source.buffer = buffer
   // Consecutive calls are serialized. A late packet must not leave a backlog.
   if (next > now + 1.1) {
     for (const old of playing) old.stop()
@@ -184,6 +182,10 @@ async function speak(key, isChat = false) {
     next = now
   }
   const at = Math.max(now, next)
+  // A cold voice pack or a queued discard must not start a win after its window.
+  if (performance.now() - received + (at - now) * 1000 >= remaining) return
+  const source = context.createBufferSource()
+  source.buffer = buffer
   if (isChat) {
     phrase = source
     phraseGain = context.createGain()
@@ -222,16 +224,19 @@ export function hearTable(s) {
   }
   if (!s.game) return
   const call = s.game.call
-  // The first snapshot (also after reconnect) is a baseline, never a replay.
-  if (room !== s.code) {
-    if (room) silence()
-    room = s.code
+  // A new round can reuse the same room and sequence numbers. The first
+  // snapshot (including reconnect) is always the baseline, never a replay.
+  const key = s.code + ':' + s.round
+  if (roundKey !== key) {
+    if (roundKey) silence()
+    roundKey = key
     lastSeq = call?.seq ?? 0
     return
   }
   if (!call || call.seq <= lastSeq) return
   lastSeq = call.seq
-  speak(call.type === 'discard' ? call.tile : call.type)
+  const remaining = s.game.phase === 'win' ? s.winEndsAt - s.now : Infinity
+  if (remaining > 0) speak(call.type === 'discard' ? call.tile : call.type, false, remaining)
 }
 
 label()

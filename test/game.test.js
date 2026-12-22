@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { act, autoAction, createGame, view } from '../server/game.js'
+import { act, autoAction, createGame, resumeWin, view } from '../server/game.js'
 
 const seats = [0, 1, 2, 3]
 const hu = { type: 'hu' }
@@ -121,11 +121,28 @@ test('一炮多响优先于先报的碰，保密到最后一人响应，之后�
   act(g, 1, hu)
   assert.equal(g.step, step)
   assert.deepEqual(view(g, 2), otherView)
+  assert.equal(otherView.win, null)
+  assert.deepEqual(result(g), [0, 0, 0, 0])
   invalid(g, 1, pass)
   act(g, 2, hu)
   assert.deepEqual(result(g), [-2, 1, 1, 0])
   assert.deepEqual(g.players[3].melds, [])
   assert.deepEqual(g.players[0].discards, [2])
+  assert.equal(g.phase, 'win')
+  assert.equal(g.wall.length, 4)
+  assert.deepEqual(g.win, { seq: 2, type: 'hu', tile: 2, from: 0, winners: [1, 2], deltas: [-2, 1, 1, 0] })
+  for (const i of seats) {
+    assert.equal(view(g, i).options, null)
+    assert.deepEqual(view(g, i).win, g.win)
+    assert.equal(autoAction(g, i), null)
+    assert.equal(g.players[i].choice, null)
+    invalid(g, i, hu)
+  }
+  resumeWin(g)
+  resumeWin(g)
+  assert.equal(g.win, null)
+  assert.equal(g.wall.length, 3)
+  assert.deepEqual(result(g), [-2, 1, 1, 0])
   assert.equal(g.turn, 3)
   assert.equal(g.phase, 'turn')
   assert.equal(autoAction(g, 1), null)
@@ -159,10 +176,33 @@ test('平胡、碰碰胡、七对和清一色乘分，不能跨花色拼顺子',
     act(g, 0, hu)
     const cost = points + 1
     assert.deepEqual(result(g), [3 * cost, -cost, -cost, -cost])
+    assert.equal(g.win.tile, null)
+    assert.match(g.logs.at(-1), /起手自摸/)
+    resumeWin(g)
     assert.equal(g.turn, 1)
   }
   const g = turn([0, 1, 2, 3, 4, 5, 7, 8, 9, 11, 12, 13, 16, 16])
   invalid(g, 0, hu)
+})
+
+test('杠后补摸一万自摸，公开实际摸牌，分差不混入杠分，后续胡牌独立展示', () => {
+  const g = turn([4, 4, 4, 4, 1, 2, 5, 6, 7, 9, 10, 11, 13, 13], anotherWait)
+  g.wall = [26, 2, 0]
+  act(g, 0, gang(4))
+  assert.equal(g.win, null)
+  assert.equal(view(g, 1).drawn, null)
+  assert.deepEqual(result(g), [6, -2, -2, -2])
+  act(g, 0, hu)
+  assert.deepEqual(g.win, { seq: 2, type: 'zimo', tile: 0, from: null, winners: [0], deltas: [6, -2, -2, -2] })
+  assert.deepEqual(result(g), [12, -4, -4, -4])
+  assert.match(g.logs.at(-1), /自摸一万/)
+  resumeWin(g)
+  assert.equal(g.turn, 1)
+  act(g, 1, hu)
+  assert.deepEqual(view(g, 0).win, { seq: 3, type: 'zimo', tile: 2, from: null, winners: [1], deltas: [0, 4, -2, -2] })
+  resumeWin(g)
+  assert.equal(g.turn, 2)
+  assert.equal(g.drawn, 26)
 })
 
 test('明杠由点杠者付，暗杠和补杠跳过已胡玩家，杠后补摸', () => {
@@ -196,6 +236,7 @@ test('抢补杠胡保留原碰，放弃后完成补杠', () => {
       assert.deepEqual(result(g), [-1, 1, 0, 0])
       assert.equal(g.players[0].melds[0].type, 'peng')
       assert.deepEqual(g.players[0].discards, [2])
+      resumeWin(g)
       assert.equal(g.turn, 2)
     } else {
       assert.deepEqual(result(g), [3, -1, -1, -1])
@@ -205,6 +246,26 @@ test('抢补杠胡保留原碰，放弃后完成补杠', () => {
   }
 })
 
+test('多人抢补杠共用一批，后续无人胡的最后一张直接结算', () => {
+  const g = turn([2], waitForThree, anotherWait)
+  g.players[0].melds = [{ type: 'peng', tile: 2 }]
+  g.wall = [26]
+  act(g, 0, gang(2))
+  act(g, 2, hu)
+  assert.equal(view(g, 1).win, null)
+  act(g, 1, hu)
+  assert.deepEqual(g.win, { seq: 1, type: 'qiangganghu', tile: 2, from: 0, winners: [1, 2], deltas: [-2, 1, 1, 0] })
+  assert.equal(g.players[0].melds[0].type, 'peng')
+  assert.equal(g.wall.length, 1)
+  resumeWin(g)
+  assert.equal(g.turn, 3)
+  assert.equal(g.drawn, 26)
+  act(g, 3, discard(26))
+  assert.equal(g.phase, 'over')
+  assert.equal(g.win, null)
+  assert.deepEqual(result(g), [-2, 1, 1, 0])
+})
+
 test('最后一张先处理胡再结束，三家胡后不能再操作', () => {
   const g = turn([2], waitForThree, [2, 2])
   g.wall.length = 0
@@ -212,11 +273,17 @@ test('最后一张先处理胡再结束，三家胡后不能再操作', () => {
   assert.equal(g.phase, 'claim')
   assert.equal(view(g, 2).options, null)
   act(g, 1, hu)
+  assert.equal(g.phase, 'win')
+  assert.equal(g.reason, undefined)
+  resumeWin(g)
   assert.equal(g.reason, '牌墙已空')
   assert.deepEqual(result(g), [-1, 1, 0, 0])
   const other = turn([...waitForThree, 2])
   other.players[1].won = other.players[3].won = true
   act(other, 0, hu)
+  assert.equal(other.phase, 'win')
+  resumeWin(other)
+  assert.equal(other.wall.length, 4)
   assert.equal(other.reason, '三家已胡')
   assert.deepEqual(result(other), [2, 0, -2, 0])
   assert.equal(other.phase, 'over')
@@ -237,6 +304,10 @@ test('50 局四家托管，逐步验证 108 张守恒、净分为零、每局可
       }
       act(g, i, action)
       checkTiles(g)
+      if (g.phase === 'win') {
+        resumeWin(g)
+        checkTiles(g)
+      }
     }
     assert.equal(g.phase, 'over')
     assert.ok(!g.wall.length || g.players.filter(p => p.won).length === 3)

@@ -1,12 +1,13 @@
 import { $, esc, icon, dialog, play, toast } from './ui.js'
 import { suit, tileName, picture } from './tiles.js'
 import { createBoard } from './board.js'
+import { createWinDisplay } from './win/controller.js'
 import { variants } from './themes.js'
 
 const winds='东南西北', suits='万筒条'
 const pts=n=>n>0?'+'+n:n
 const modes={practice:'人机练习',match:'全球匹配',private:'好友房'}
-let state, board, chosen=[], deadline=0
+let state, board, winDisplay, chosen=[], deadline=0
 function seats(){
   const {game:g,seat,players}=state
   $('#seats').innerHTML=players.map((p,i)=>{
@@ -17,7 +18,8 @@ function seats(){
     const host=i===state.hostSeat
     const computer=p.filler||state.mode==='practice'?'电脑':'代打'
     const role=!p.online?'离线':p.bot?computer:p.trustee?'托管':seat===i?'我':''
-    return `<button type="button" class="seat pos${(i-seat+4)%4} ${turn?'turn':''}" data-do="interact" data-seat="${i}" title="${label}" aria-label="${winds[i]}家 ${host?'房主':p.bot?computer:''}${esc(p.name)}，${label}">
+    const highlight=g.win?.winners.includes(i)
+    return `<button type="button" class="seat pos${(i-seat+4)%4} ${turn?'turn':''} ${highlight?'win-seat':''}" data-do="interact" data-seat="${i}" title="${label}" aria-label="${winds[i]}家 ${host?'房主':p.bot?computer:''}${esc(p.name)}，${label}">
       <span class="wind">${winds[i]}${i===0?'<em>庄</em>':''}</span>
       <span class="person"><strong class="${host?'host-name':''}">${esc(p.name)}</strong>
       <span>${role?`<bdi class="player-role${role==='托管'?' auto-label':''}">${role}</bdi> `:''}<b>${pts(data.score)}</b> 分
@@ -117,7 +119,7 @@ export function tick(){
   }
   if(left)return ms-(left-1)*1000
 }
-export function updateTable(s) {
+export function updateTable(s,initialSnapshot) {
   const g=s.game
   // Presence, trustee and pending choices can change within a single game step.
   const advanced=!state || state.id!==s.id
@@ -125,14 +127,16 @@ export function updateTable(s) {
   if(advanced || !g.options)chosen=[]
   if(!state) {
     board=createBoard($('#board'),s.variant!=='sichuan')
-    play([392,494,587,784],.25)
+    winDisplay=createWinDisplay(board,$('#table'))
+    if(g.phase!=='win')play([392,494,587,784],.25)
   } else if (s.id!==state.id){
     if(g.phase==='over')play([659,784,988,1319],.36)
     else if(g.options)play([587,784],.24)
-    else if(g.last)play([330],.09)
+    else if(g.phase!=='win'&&g.last)play([330],.09)
   }
+  const resumed=initialSnapshot || !state
   state=s
-  deadline=Date.now()+s.deadline-s.now
+  deadline=s.deadline==null?0:Date.now()+s.deadline-s.now
   const auto=s.players[s.seat].trustee
   const trustee=$('[data-do=trustee]')
   trustee.hidden=g.phase==='over'
@@ -143,16 +147,24 @@ export function updateTable(s) {
   seats()
   if(advanced){
     board.show(s)
-    const phase={exchange:'换三张',lack:'定缺',claim:'响应',turn:'出牌',over:'结束'}
-    $('#center').innerHTML=`<div class="dial"><span>${phase[g.phase]}</span><strong id="timer"></strong><span>余 ${g.remaining} 张</span></div>`
-    $('#recent').innerHTML=g.last?`<span>${winds[g.last.seat]}家<br>${tileName(g.last.tile)}</span>
-      <img src="${picture(g.last.tile)}" alt="${tileName(g.last.tile)}">`:''
+    if(g.phase==='win'){
+      for(const id of ['center','recent','controls']) $('#'+id).replaceChildren()
+    } else {
+      const phase={exchange:'换三张',lack:'定缺',claim:'响应',turn:'出牌',over:'结束'}
+      $('#center').innerHTML=`<div class="dial"><span>${phase[g.phase]}</span><strong id="timer"></strong><span>余 ${g.remaining} 张</span></div>`
+      $('#recent').innerHTML=g.last?`<span>${winds[g.last.seat]}家<br>${tileName(g.last.tile)}</span>
+        <img src="${picture(g.last.tile)}" alt="${tileName(g.last.tile)}">`:''
+    }
   }
   if(handChanged)drawHand()
-  controls()
+  winDisplay.update(s,resumed)
+  if(g.phase!=='win')controls()
   if(g.phase==='over')result()
 }
+export function suspendTable(){winDisplay?.suspend()}
 export function clearTable(){
+  winDisplay?.destroy()
+  winDisplay=null
   board?.destroy()
   state=board=null
   for(const id of ['results','hand','seats','controls','center','match-label','recent'])$('#'+id).replaceChildren()
@@ -161,6 +173,7 @@ document.addEventListener('skinchange',()=>{
   if(!state)return
   // Repaint the existing choices only; updateTable would also reset the deadline.
   board.show(state)
+  winDisplay.repaint()
   document.querySelectorAll('#hand img').forEach((img,i)=>img.src=picture(state.game.hand[i]))
   const recent=$('#recent img')
   if(recent && state.game.last)recent.src=picture(state.game.last.tile)

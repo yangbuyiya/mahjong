@@ -130,7 +130,7 @@ test('语录和道具共用会话的 3 秒间隔，重连和换桌仍生效', { 
 })
 
 test('结算时拒绝互动', { timeout: 5000 }, async t => {
-  const connect = await service(t, { turn: 3, claim: 3, bot: 2 })
+  const connect = await service(t, { turn: 3, claim: 3, bot: 2, win: 5 })
   const p = await connect()
   p.send({ type: 'practice', variant: 'hongzhong' })
   let state

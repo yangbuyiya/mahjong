@@ -1,0 +1,81 @@
+/* A single readable result, independent of the WebGL canvas. */
+#table[data-win] #center {display:none}
+#table[data-win] :is(#hand,#match-info) {filter:brightness(.65)}
+#table[data-win] .seat {pointer-events:none}
+#table[data-win] .seat:not(.win-seat) {filter:brightness(.78)}
+body[data-screen=game] #table[data-win] .seat.win-seat {
+  outline:2px solid #ffe598;outline-offset:2px;
+  box-shadow:inset 0 0 10px #ffaf4466,0 0 18px 5px #ffad406b
+}
+#table[data-win] .seat.win-seat small {background:#ffe198;color:#8c2509}
+#table[data-win] :is(#match-info [data-do=log],#hand) {pointer-events:none}
+#win-panel {
+  --silk:#083d37;--edge:#011f21;--gold:#eac37b;--light:#fff1c1;
+  font-size:min(4dvh,2.23vw,34px);position:absolute;z-index:4;inset:0;
+  display:flex;justify-content:center;align-items:center;
+  padding-bottom:19dvh;pointer-events:none;color:#fff9e1;
+  background:radial-gradient(ellipse at 50% 40%,#072423bd,transparent 72%)
+}
+[data-region=hunan] #win-panel {--silk:#58274e;--edge:#270f2d}
+[data-skin=spring] #win-panel {--silk:#991e12;--edge:#47090a;--gold:#ffcc64}
+#win-panel.animated {background:none}
+.win-stage {display:none}
+.animated .win-stage {display:block;width:11.8em;height:11em}
+.win-banner {
+  width:17em;position:relative;isolation:isolate;padding:.8em 1.06em .66em;
+  background:radial-gradient(ellipse at 50% 0%,#fff0b415,transparent 74%),
+    linear-gradient(160deg,var(--silk),var(--edge));
+  box-shadow:0 0 0 .06em #452109,0 .55em 1.6em #060e1677,inset 0 0 1.3em #0004;
+  border:.08em solid var(--gold);border-radius:.55em;text-align:center
+}
+.win-banner:before {
+  content:"";position:absolute;inset:.16em;border:.045em solid #ffda8975;border-radius:.35em;z-index:-1
+}
+.win-banner:after {
+  content:"";position:absolute;top:0;left:50%;width:.46em;height:.46em;
+  background:linear-gradient(135deg,#fff8d9,#e89c31);border:1px solid #70430e;
+  transform:translate(-50%,-60%) rotate(45deg);box-shadow:0 0 0 2px var(--gold)
+}
+.win-heading {display:flex;align-items:center;justify-content:center;gap:.8em}
+.win-tile {display:grid;justify-items:center;gap:.38em;font:700 .8em/1.1 var(--serif);color:var(--light)}
+.win-tile img {
+  width:3.25em;aspect-ratio: .77;object-fit:contain;
+  background:linear-gradient(#fffef7,#ffedc6);border-radius:.38em;
+  box-shadow:0 .1em 0 #d9af61,0 .26em 0 #966739,0 .35em .4em #10080388
+}
+.win-main {flex:1;min-width:0}
+.win-title {
+  display:inline-block;letter-spacing:.08em;text-indent:.08em;
+  font:900 2.18em/1.14 KaiTi,"Kaiti SC",var(--serif);
+  background:linear-gradient(#fffbed 12%,#ffe298 47%,#ffbc53 77%,#ffea99);
+  background-clip:text;color:transparent;
+  filter:drop-shadow(0 .05em 0 #863d12) drop-shadow(0 .06em .045em #0006)
+}
+.win-rob {display:block;font-size:.8em;color:var(--light)}
+.win-players,.win-source {display:flex;align-items:center;justify-content:center;gap:.36em;line-height:1.25;margin-top:.32em}
+.win-players {flex-direction:column;gap:.17em;font-weight:700}
+.win-player {display:inline-flex;gap:.35em;align-items:center;min-width:0;max-width:100%}
+.win-player span {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.win-player b {
+  border-radius:50%;background:linear-gradient(#fff2c8,#e2b166);font:bold .8em/1.44 var(--serif);
+  color:var(--edge);width:1.44em;flex:none
+}
+.win-source {font-size:max(11px,.77em);color:#ffdab5}
+.win-source>span:last-child {flex:none}
+.win-source b {background:transparent;color:inherit;border:1px solid #ffdf9980}
+.win-scores {
+  display:grid;grid-template-columns:repeat(4,1fr);font-size:.89em;
+  padding-top:.47em;margin-top:.64em;border-top:1px solid #ffdf9960;color:#ffefd5
+}
+.win-scores span+span {border-left:1px solid #ffdf9947}
+.win-scores b {margin-left:.3em;font:bold 1.26em/1 Georgia,serif;font-variant-numeric:tabular-nums}
+.win-scores .won b {color:#ffdb73}
+.win-scores .paid b {color:#ffb69a}
+@media(max-aspect-ratio:1.1) {
+  #win-panel {font-size:min(5.05vw,2.5dvh);padding-bottom:12dvh;flex-direction:column}
+  .animated .win-stage {height:9.8em}
+}
+@media(prefers-reduced-motion:no-preference) {
+  .animated .win-banner {animation:win-arrive .32s cubic-bezier(.24,1.45,.35,1) both}
+}
+@keyframes win-arrive {from {transform:scale(.88)} to {transform:scale(1)}}

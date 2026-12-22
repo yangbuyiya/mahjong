@@ -126,7 +126,7 @@ function bubble(from, text) {
 }
 
 export function hearInteraction(msg, s) {
-  if (!s?.game || s.game.phase === 'over' || msg.code !== s.code || document.hidden) return
+  if (!s?.game || ['win','over'].includes(s.game.phase) || msg.code !== s.code || document.hidden) return
   if (msg.from === s.seat) cooldown = Date.now() + 3000
   if (msg.kind === 'phrase' && Object.hasOwn(sayings,msg.key)) {
     bubble(msg.from, sayings[msg.key])

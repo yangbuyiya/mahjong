@@ -14,7 +14,7 @@ create、practice、match 请求可带 variant。仅支持 sichuan（默认）�
 - 等朋友 `{type:"waitFriends",code,round}`。仅有主动补齐电脑且无人离桌的好友房房主能在结算时发起。该操作同时准备，其他真人全部在线并准备后移除电脑，原号回到等待室。房主取消准备时撤销此选择。两条房主命令都严格要求当前房号、显式局号且只接收这三个字段。
 - 匹配换桌 `{type:"rematch",code,round}`。仅匹配桌结算后有效，退出原桌并进入同玩法队列。旧桌有人离开，其他人可各自重新匹配。
 
-服务端 {type:"state",name,screen:"lobby"|"queue"|"room"|"game",count?,mode?:"private"|"match"|"practice",code?,round?,seat?,players?,game?,id?,deadline?,now}。队列有 count。房间和游戏有 mode,code,round,seat,players，players 为按座位连续的 {name,bot,online,trustee,nextReady} 数组。游戏有 game（下文 view 结果）,id（当前可操作轮次标识，阶段变化或轮到新手牌时更新，并行选择时保持不变）,deadline（服务器绝对时间）,now（服务器当前时间）。
+服务端 {type:"state",name,screen:"lobby"|"queue"|"room"|"game",count?,mode?:"private"|"match"|"practice",code?,round?,seat?,players?,game?,id?,deadline?,winEndsAt?,now}。队列有 count。房间和游戏有 mode,code,round,seat,players，players 为按座位连续的 {name,bot,online,trustee,nextReady} 数组。游戏有 game（下文 view 结果）、id（当前轮次标识，阶段变化或轮到新手牌时更新，并行选择时保持不变）、deadline（操作截止时间，展示或结算时为 null）、winEndsAt（胡牌展示截止时间，其他阶段为 null）、now（服务器当前时间）。三种时间均为服务器绝对时间。
 
 `round` 是同一房间内从 1 开始的局号。操作 `act` 仍由每次决策的随机 `id` 防重。其余与房间关联的在桌命令按房号、局号检查。托管始终要求显式局号，旧客户端未传局号的离桌、互动或续局请求最多只对首局有效。
 
@@ -41,11 +41,12 @@ create、practice、match 请求可带 variant。仅支持 sichuan（默认）�
 
 ```
 {
- variant:string, birds:number[], phase:"exchange"|"lack"|"turn"|"claim"|"over", turn:number, remaining:number,
+ variant:string, birds:number[], phase:"exchange"|"lack"|"turn"|"claim"|"win"|"over", turn:number, remaining:number,
  hand:number[], drawn:number|null, // 已含在手牌中，摸牌放最后
  players:[{ count:number, lack:number|null, discards:number[], melds:[{type:"chi"|"peng"|"gang"|"anGang"|"buGang",tile:number}], won:boolean,score:number,ready:boolean }],
  last:{seat:number,tile:number}|null, // 最近弃牌或待响应的牌
  call:null|{seq:number,type:"discard",tile:number}|{seq:number,type:"chi"|"peng"|"gang"|"anGang"|"hu"|"zimo"|"qiangganghu"},
+ win:null|{seq:number,type:"hu"|"zimo"|"qiangganghu",tile:number|null,from:number|null,winners:number[],deltas:number[]},
  options:null|{exchange?:true,lack?:true,discard?:number[],chi?:number[],peng?:true,gang?:number[],hu?:true,pass?:true},
  logs:string[], // 最新在最后，座位按东南西北
  reason?:string
@@ -53,6 +54,33 @@ create、practice、match 请求可带 variant。仅支持 sichuan（默认）�
 ```
 
 action 为 {type:"exchange",tiles:number[]}、{type:"lack",suit:number}、{type:"discard",tile:number}、{type:"gang",tile:number}、{type:"chi",tile:number}、{type:"peng"|"hu"|"pass"}。吃牌的 tile 表示顺子最小牌。界面根据 options 展示。引擎用 createGame(variant) 选定玩法。
+
+## 胡牌展示
+
+所有响应收齐并结清分数后，服务器进入 `game.phase="win"`，只在这一阶段返回非空的 `game.win`。例如东家打五万，南家平胡、西家七对，四人收到的快照都包含以下信息。
+
+```json
+{
+  "now": 1800000000000,
+  "winEndsAt": 1800000002000,
+  "deadline": null,
+  "game": {
+    "phase": "win",
+    "options": null,
+    "call": { "seq": 18, "type": "hu" },
+    "win": {
+      "seq": 18, "type": "hu", "tile": 4, "from": 0,
+      "winners": [1, 2], "deltas": [-5, 1, 4, 0]
+    }
+  }
+}
+```
+
+- `seq` 和 `type` 对应同一批的 `game.call`。`hu` 的 `from` 是点炮者，`qiangganghu` 的 `from` 是被抢杠者，`zimo` 的 `from` 为 `null`。`tile` 是实际胡牌，`0` 为一万，只有缺少唯一摸入牌的起手自摸才用 `null`。
+- `winners` 列出本批所有胡家，多响只占一个窗口。`deltas` 按东南西北列出本批净分变化，包括本批鸟分，不包含之前的杠分。座号均为绝对座位。同桌其他玩家的手牌、未决选择和剩余牌墙内容保持隐藏。
+- 以 `code + round + seq` 去重。所有人共用一个 2000 毫秒窗口，重连、刷新或切换托管时沿用截止时间。剩余时间最多为 `max(0, winEndsAt - now)`。本地到期后等待新快照，不发送确认或恢复指令。
+- 展示期间 `deadline` 与 `game.options` 都为 `null`。服务器拒绝手动操作、互动、提前准备、换玩法和换桌，暂停托管及电脑行动，仍允许切换本人托管、离开及重连。
+- 房间定时器到期后校验房间、局号、步号与阶段，调用仅供服务端使用的 `resumeWin(g)`。下一阶段重新分配 `id`，清空 `game.win` 和 `winEndsAt`，保留 `game.call`、日志及座位 `won`。若继续摸打，操作时限与电脑行动间隔从此时重新计算。否则进入 `over`，再开放结算和续局。没有新胡牌的流局直接进入 `over`。
 
 ## 公开语音播报
 

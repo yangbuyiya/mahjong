@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { act, autoAction, createGame, view } from '../server/game.js'
+import { act, autoAction, createGame, resumeWin, view } from '../server/game.js'
 
 const seats = [0, 1, 2, 3]
 const waiting = [0, 1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 13]
@@ -69,6 +69,9 @@ test('一炮多响只报一次胡，未成立的碰和未收齐的胡不提前�
   act(g, 1, hu)
   checkCall(g, { seq: 1, ...discard(2) })
   act(g, 2, hu)
+  assert.equal(g.win.seq, 2)
+  checkCall(g, { seq: 2, type: 'hu' })
+  resumeWin(g)
   checkCall(g, { seq: 2, type: 'hu' })
 })
 
@@ -86,10 +89,14 @@ test('暗杠不报牌值，补杠等抢杠结果明确才播报', () => {
   }
 })
 
-test('三种玩法的自摸均报自摸，包括抓鸟并直接结算的场景', () => {
+test('三种玩法的自摸均只报一次，继续摸牌或抓鸟结算后保留同一序号', () => {
   for (const variant of ['sichuan', 'changsha', 'hongzhong']) {
     const g = turn(variant, [...waiting, 2])
     act(g, 0, hu)
+    assert.equal(g.phase, 'win')
+    checkCall(g, { seq: 1, type: 'zimo' })
+    resumeWin(g)
+    assert.equal(view(g, 1).players[0].won, true)
     assert.equal(g.phase, variant === 'sichuan' ? 'turn' : 'over')
     checkCall(g, { seq: 1, type: 'zimo' })
   }

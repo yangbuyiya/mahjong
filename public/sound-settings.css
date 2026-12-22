@@ -5,7 +5,7 @@
 #modal:has(.sound-settings) .close {top:14px;right:14px;width:36px;height:36px}
 .sound-settings {display:grid;gap:16px;font-size:15px;text-align:left}
 .sound-settings section {display:grid;min-width:0;gap:10px;align-content:start}
-.audio-heading,.audio-row,.voice-choice {display:flex;align-items:center;gap:10px}
+.audio-heading,.audio-row,.choice-buttons {display:flex;align-items:center;gap:10px}
 .audio-heading {color:var(--jade);font-weight:700;font-size:16px;gap:7px}
 .sound-settings button {min-height:40px;border-radius:12px}
 .sound-settings [role=switch] {
@@ -17,9 +17,9 @@
   box-shadow:0 1px 2px #23180044
 }
 .sound-settings [aria-checked=true] {flex-direction:row-reverse;background:var(--jade)}
-.voice-choice {flex:1;gap:3px;border-radius:15px;padding:3px;background:#ac814526}
-.voice-choice button {flex:1}
-.voice-choice [aria-pressed=true] {background:var(--jade);color:white;box-shadow:0 2px 4px #40210d2e}
+.choice-buttons {flex:1;gap:3px;border-radius:15px;padding:3px;background:#ac814526}
+.choice-buttons button {flex:1}
+.choice-buttons [aria-pressed=true] {background:var(--jade);color:white;box-shadow:0 2px 4px #40210d2e}
 .sound-settings #sample {flex:1;min-width:0;width:100%;height:40px;border-radius:12px;font:inherit}
 .sound-settings [data-audio=preview],.song-list button,.sound-settings #sample {
   padding:0 12px;border:1px solid #c59652a6;background:#fffdf380;color:var(--ink)
@@ -99,6 +99,8 @@ body[data-skin-boot] h1:before {content:attr(aria-label);position:absolute}
   text-shadow:0 2px #691304
 }
 .skin-settings p {margin:12px 0 0;font-size:14px}
+.win-preference {display:flex;align-items:center;gap:1em;margin-top:18px;font-size:15px}
+.win-preference button {border-radius:12px;min-height:38px}
 .skin-options button:focus-visible {outline:3px solid #e4a338;outline-offset:3px}
 [data-skin-detail] {margin-top:6px;color:#94361b;font-size:14px;padding:5px 10px}
 [data-skin-detail] svg {width:1em}
@@ -112,5 +114,12 @@ body[data-skin-boot] h1:before {content:attr(aria-label);position:absolute}
   [data-settings-tab] {font-size:15px}
   .skin-options {margin-top:14px}
   .skin-options button {padding-bottom:7px;gap:6px;font-size:15px}
+  .win-preference {margin-top:10px;font-size:14px}
+  .win-preference button {min-height:32px}
   .skin-settings p {margin-top:8px}
+}
+@media(max-height:350px) {
+  .skin-options span {height:66px}
+  .skin-settings p {margin-top:5px;font-size:13px}
+  [data-skin-detail] {margin-top:0}
 }

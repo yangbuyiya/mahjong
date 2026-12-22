@@ -56,16 +56,42 @@ async function open(variant = 'sichuan') {
   assert.deepEqual(files.filter(f => /\.(png|webp)$/.test(f)).sort(), [...regionArt, '/art/logo.webp'].sort())
   assert.ok(await page.isVisible('.profile .game-logo'))
   assert.ok(!files.some(f => f.startsWith('/vendor/')))
+  const effects = () => files.filter(f => f.startsWith('/win/effects/'))
+  assert.deepEqual(effects(), [], '大厅提前加载了胡牌特效')
   assert.ok(await page.evaluate(() => document.querySelector('h1 img').naturalWidth > 0))
   if (process.argv.includes('--screenshots')) await page.screenshot({path:'.tmp/loading-' + variant + '.png'})
   return {
-    page, tap: name => page.tap('[data-do="' + name + '"]'),
+    page, effects, tap: name => page.tap('[data-do="' + name + '"]'),
     log: () => page.evaluate(() => window.log),
     hidden: hidden => page.evaluate(hidden => {
       Object.defineProperty(document,'hidden',{value:hidden, configurable:true})
       document.dispatchEvent(new Event('visibilitychange'))
     },hidden),
   }
+}
+
+async function simpleDisplay({page,tap}) {
+  const openAppearance = async () => {
+    await tap('settings')
+    await page.tap('[data-settings-tab=skin]')
+  }
+  const prefs = () => page.evaluate(() => ({...localStorage}))
+  const before = await prefs()
+  await openAppearance()
+  assert.ok(await page.isVisible('[data-win-display="3d"][aria-pressed=true]'))
+  await page.emulateMedia({reducedMotion:'reduce'})
+  await page.locator('.skin-settings [role=status]').filter({hasText:'减少动态效果'}).waitFor()
+  await page.emulateMedia({reducedMotion:'no-preference'})
+  await page.locator('.skin-settings [role=status]').filter({hasText:'本机保存'}).waitFor()
+  assert.deepEqual(await prefs(), before)
+  await page.tap('[data-win-display=simple]')
+  assert.deepEqual(await prefs(), {...before, winDisplay:'simple'})
+  await tap('close')
+  await page.reload()
+  await page.waitForSelector('#net.online')
+  await openAppearance()
+  assert.ok(await page.isVisible('[data-win-display=simple][aria-pressed=true]'))
+  await tap('close')
 }
 
 async function lobby() {
@@ -99,7 +125,7 @@ async function lobby() {
 }
 
 async function waiting() {
-  const {page,tap,log,hidden} = await open('hongzhong')
+  const {page,tap,log,hidden,effects} = await open('hongzhong')
   await page.evaluate(() => {window.hold='calls.mp3'})
   await tap('match')
   await page.waitForSelector('body[data-screen=queue]')
@@ -120,12 +146,21 @@ async function waiting() {
   await tap('close')
   const guest = await open()
   await guest.tap('voice')
+  await simpleDisplay(guest)
   await guest.tap('join')
   await guest.page.fill('#code', await page.innerText('#digits'))
   await guest.page.tap('form[data-action=join] button')
   await tap('fillBots')
+  assert.deepEqual(effects(), [], '排队或候场提前加载了胡牌特效')
+  assert.deepEqual(guest.effects(), [])
   await page.tap('form[data-action=fillBots] button.jade')
-  await Promise.all([page,guest.page].map(p => p.waitForSelector('#hand .tile')))
+  for (const p of [page,guest.page]) {
+    await p.waitForSelector('#hand .tile')
+    await p.waitForSelector('#board[data-renderer=webgl] canvas')
+    await p.waitForLoadState('networkidle')
+  }
+  assert.ok(effects().includes('/win/effects/index.js'), '3D 模式入桌后未加载特效模块')
+  assert.deepEqual(guest.effects(), [], '简洁模式不应加载特效模块')
   assert.deepEqual((await guest.log()).requests,[])
   const history=await log()
   assert.deepEqual(history.aborted,['calls.mp3','calls.mp3','calls.mp3'])
@@ -134,6 +169,7 @@ async function waiting() {
   await page.close()
   await guest.page.close()
   console.log('✓ 排队、隐藏、取消、切换音色与好友补位开局，复用候场报牌且静音客人无录音')
+  console.log('✓ 大厅、排队、候场和简洁模式零特效请求，偏好独立、同桌差异、刷新记忆与系统减动')
 }
 
 async function recovery() {
@@ -174,8 +210,20 @@ async function recovery() {
   await page.waitForTimeout(2700)
   await page.evaluate(async () => {window.release();await window.pending})
   assert.deepEqual((await log()).starts,[female.calls.peng,female.classic.wait])
+  const decoded = await page.evaluate(async () => {
+    const {selectVoice,hearTable} = await import('/voice.js')
+    window.hold = 'calls-male.mp3'
+    selectVoice('male')
+    hearTable({code:'retry',now:5000,winEndsAt:5001,game:{phase:'win',call:{seq:3,type:'hu'}}})
+    await new Promise(requestAnimationFrame)
+    await new Promise(requestAnimationFrame)
+    window.release()
+    return log.decoded.length
+  })
+  await page.waitForFunction(n => log.decoded.length > n, decoded)
+  assert.deepEqual((await log()).starts,[female.calls.peng,female.classic.wait], '语音迟到不应补报胡牌')
   await page.close()
-  console.log('✓ 失败不阻塞手牌、重试复用、关闭取消、恢复不补播、过期语录丢弃')
+  console.log('✓ 失败不阻塞手牌、重试复用、关闭取消、恢复不补播、过期语录和迟到胡牌声音丢弃')
 }
 
 try {

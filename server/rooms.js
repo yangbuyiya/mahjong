@@ -1,6 +1,7 @@
 import { randomBytes, randomInt } from 'node:crypto'
 import { WebSocket } from 'ws'
-import { createGame, view, act, autoAction } from './game.js'
+import { createGame, view, act, autoAction, resumeWin } from './game.js'
+import { createWinWindow } from './win-window.js'
 import { sayings } from '../public/sayings.js'
 
 const defaults = { exchange: 30000, lack: 30000, turn: 20000, claim: 10000, bot: 700, grace: 90000 }
@@ -139,7 +140,10 @@ export class Rooms {
     // Never serialize room.game or a session. The engine builds an individual projection.
     const game = view(room.game, seat)
     if (p.trustee) game.options = null
-    send(p.ws, { ...base, screen: 'game', game, id: room.id, deadline: room.deadline })
+    send(p.ws, {
+      ...base, screen: 'game', game, id: room.id, deadline: room.deadline,
+      winEndsAt: room.winWindow?.endsAt ?? null,
+    })
   }
 
   command(p, msg) {
@@ -350,7 +354,7 @@ export class Rooms {
 
   interact(p, msg) {
     const room = p.room
-    if (!room?.game || room.game.phase === 'over' || !sameRound(room, msg)) {
+    if (!room?.game || room.game.phase === 'over' || room.game.phase === 'win' || !sameRound(room, msg)) {
       return error(p.ws, '只能在当前进行中的牌局互动')
     }
     const { kind, key, target } = msg
@@ -377,6 +381,7 @@ export class Rooms {
   move(p, msg) {
     const room = p.room
     if (!room?.game || room.game.phase === 'over') return error(p.ws, '当前没有进行中的牌局')
+    if (room.game.phase === 'win') return error(p.ws, '正在展示胡牌，请稍候')
     if (p.trustee) return error(p.ws, '正在托管，请先取消托管')
     if (msg.id !== room.id || Date.now() >= room.deadline) return error(p.ws, '操作已过期')
     const seat = room.players.indexOf(p)
@@ -408,15 +413,28 @@ export class Rooms {
     if (g && g.step !== room.step) {
       room.step = g.step
       room.id = randomBytes(12).toString('hex')
-      room.deadline = g.phase === 'over' ? null : Date.now() + this.timing[g.phase]
-      room.botAt = Date.now() + this.timing.bot
+      const now = Date.now()
+      room.winWindow = g.phase === 'win' ? createWinWindow(room.round, g.step, now, this.timing.win) : null
+      room.deadline = room.winWindow || g.phase === 'over' ? null : now + this.timing[g.phase]
+      room.botAt = room.deadline === null ? null : now + this.timing.bot
       if (g.phase === 'over') {
         for (const p of room.players) p.trustee = false
       }
     }
     for (const p of room.players) if (p.ws) this.state(p)
+    this.schedule(room)
+  }
+
+  // An early timeout only needs rearming. Do not resend an unchanged step.
+  schedule(room) {
     clearTimeout(room.timer)
+    const g = room.game
     if (!g || g.phase === 'over') return
+    const window = room.winWindow
+    if (window) {
+      room.timer = setTimeout(() => this.advance(room, window), window.remaining(Date.now())).unref()
+      return
+    }
     let due = room.deadline
     for (const [i, p] of room.players.entries()) {
       const at = autoAt(room, p)
@@ -425,14 +443,25 @@ export class Rooms {
     room.timer = setTimeout(() => this.advance(room), Math.max(0, due - Date.now())).unref()
   }
 
-  advance(room) {
+  advance(room, window = null) {
+    if (this.rooms.get(room.code) !== room || window !== room.winWindow) return
     const g = room.game
     const now = Date.now()
+    if (window) {
+      if (!window.matches(room.round, g)) return
+      if (window.remaining(now)) return this.schedule(room)
+      resumeWin(g)
+      return this.refresh(room)
+    }
+    let acted = false
     for (let i = 0; i < 4 && g.step === room.step; i++) {
       if (now < room.deadline && now < autoAt(room, room.players[i])) continue
       const action = autoAction(g, i)
-      if (action) act(g, i, action)
+      if (!action) continue
+      act(g, i, action)
+      acted = true
     }
-    this.refresh(room)
+    if (acted) this.refresh(room)
+    else this.schedule(room)
   }
 }

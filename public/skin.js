@@ -1,4 +1,5 @@
 import { $, toast } from './ui.js'
+import { winDisplay, setWinDisplay, wantsEffects, onPreferenceChange } from './win/preference.js'
 
 // The room controls the rules, never the player's choice of artwork.
 const body = document.body
@@ -103,7 +104,11 @@ function updateChoices() {
   for (const button of panel.querySelectorAll('[data-skin-choice]')) {
     button.setAttribute('aria-pressed', String(button.dataset.skinChoice === current))
   }
-  panel.querySelector('[role=status]').textContent = loading ? '正在加载新春美术…' : '外观仅自己可见，已在本机保存'
+  for (const button of panel.querySelectorAll('[data-win-display]')) {
+    button.setAttribute('aria-pressed', String(button.dataset.winDisplay === winDisplay))
+  }
+  panel.querySelector('[role=status]').textContent = loading ? '正在加载新春美术…' :
+    winDisplay === '3d' && !wantsEffects() ? '系统偏好减少动态效果，暂用简洁显示' : '外观仅自己可见，已在本机保存'
   panel.querySelector('[data-skin-detail]').hidden = current !== 'spring' || loading
 }
 
@@ -129,6 +134,8 @@ export function setupAppearance(stopPreview) {
       preference = button.dataset.skinChoice
       localStorage.setItem('skin', preference)
       syncSkin()
+    } else if (button.dataset.winDisplay) {
+      setWinDisplay(button.dataset.winDisplay)
     } else if (button.hasAttribute('data-skin-detail')) {
       const viewer = $('#skin-detail')
       const art = viewer.querySelector('img')
@@ -140,5 +147,6 @@ export function setupAppearance(stopPreview) {
       viewer.showModal()
     }
   }
+  $('#modal').addEventListener('close', onPreferenceChange(updateChoices), {once:true})
   updateChoices()
 }

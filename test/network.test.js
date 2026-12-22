@@ -3,10 +3,12 @@ import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { WebSocket } from 'ws'
 import { createServer } from '../server/index.js'
+import { createGame } from '../server/game.js'
+import { Rooms } from '../server/rooms.js'
 
 // Drive the public WebSocket protocol without inspecting any server-side state.
 async function service(t, timings) {
-  const server = createServer({ timings })
+  const server = createServer({ timings: { win: 5, ...timings } })
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
   const sockets = []
@@ -354,10 +356,12 @@ test('重复再次匹配和迟到的离桌请求不会误退新桌或取消排�
 })
 
 async function startTable(group, mode = 'private', variant = 'sichuan') {
-  const table = await group(4)
+  const table = await group(mode === 'practice' ? 1 : 4)
   let code
   for (const [i, p] of table.entries()) {
-    if (mode === 'match') {
+    if (mode === 'practice') {
+      p.send('practice', { variant })
+    } else if (mode === 'match') {
       p.send('match', { variant })
       if (i < 3) await p.state('queue')
     } else {
@@ -380,6 +384,189 @@ async function rejected(p, type, fields) {
   p.send(type, fields)
   await p.next('error')
 }
+
+// Replace only the first deal. All decisions, timing, views, and subsequent
+// hands run on the live server. No client can request a prepared hand.
+function firstDeal(t, configure) {
+  const enter = Rooms.prototype.enter
+  let dealt = false
+  t.mock.method(Rooms.prototype, 'enter', function (room, players) {
+    if (!dealt && room.players.length + players.length === 4) {
+      dealt = true
+      room.game = createGame(room.variant)
+      room.game.phase = 'turn'
+      for (const p of room.game.players) {
+        p.hand = []
+        if (room.variant === 'sichuan') p.lack = 2
+      }
+      configure(room.game)
+    }
+    return enter.call(this, room, players)
+  })
+}
+
+function winningDeal(g, seat = 0) {
+  const waiting = [0, 1, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+  g.turn = seat
+  g.drawn = seat === 0 ? null : 2
+  g.players[seat].hand = [...waiting, 13, 13, 2]
+  g.players[seat + 1].hand = [...waiting, 16, 16]
+  g.players[seat + 2].hand = [...waiting, 12, 12]
+  g.wall = g.variant === 'sichuan' ? [26, 2, 2] : [26, 1, 0]
+}
+
+function checkPause(s, original) {
+  assert.equal(s.game.phase, 'win')
+  assert.equal(s.id, original.id)
+  assert.equal(s.winEndsAt, original.winEndsAt)
+  assert.equal(s.deadline, null)
+  assert.equal(s.game.options, null)
+  assert.equal(s.game.drawn, null)
+  assert.deepEqual(s.game.win, original.game.win)
+  assert.deepEqual(s.game.call, original.game.call)
+  assert.deepEqual(s.game.players, original.game.players)
+  assert.equal(JSON.stringify(s).match(/"hand":/g).length, 1)
+  assert.doesNotMatch(JSON.stringify(s), /"(token|wall|choice|direction)":/)
+}
+
+for (const variant of ['sichuan', 'changsha', 'hongzhong']) {
+  for (const mode of ['private', 'match', 'practice']) {
+    test('胡牌全模式 ' + mode + ' / ' + variant + ' 展示、结算和下一局重置', async t => {
+      const practice = mode === 'practice'
+      const firstWinner = practice ? 1 : 0 // exercise the first computer in practice
+      firstDeal(t, g => winningDeal(g, firstWinner))
+      const { group } = await service(t, { bot: 5, turn: mode === 'match' ? 30 : 20000, win: 25 })
+      const { table, first, ref } = await startTable(group, mode, variant)
+      const receive = () => Promise.all(table.map(p => p.state('game')))
+      let states = first
+      const batches = variant === 'sichuan' ? 3 : 1
+      for (let i = 0; i < batches; i++) {
+        const seat = firstWinner + i
+        const turn = states[0]
+        assert.equal(turn.game.phase, 'turn')
+        assert.equal(turn.game.turn, seat)
+        assert.equal(turn.game.win, null)
+        if (mode === 'private') {
+          assert.ok(states[seat].game.options.hu)
+          table[seat].send('act', { id: turn.id, action: { type: 'hu' } })
+        }
+        // Match seats time out, while practice seats act at the bot interval.
+        const pauses = await receive()
+        const pause = pauses[0]
+        if (mode === 'match') assert.ok(pause.now >= turn.deadline)
+        for (const s of pauses) {
+          checkPause(s, pause)
+          assert.equal(s.game.win.seq, i + 1)
+          assert.deepEqual(s.game.win.winners, [seat])
+          assert.equal(s.game.win.type, 'zimo')
+          assert.equal(s.game.win.tile, seat === 0 ? null : 2)
+          assert.equal(s.game.players.filter(p => p.won).length, i + 1)
+          assert.deepEqual(s.game.win.deltas, s.game.players.map((p, j) => p.score - turn.game.players[j].score))
+          assert.equal(s.game.win.deltas.reduce((a, b) => a + b), 0)
+          assert.deepEqual(s.game.birds, variant === 'sichuan' ? [] : [0, 1])
+        }
+        states = await receive()
+        for (const s of states) {
+          assert.ok(s.now >= pause.winEndsAt)
+          assert.notEqual(s.id, pause.id)
+          assert.equal(s.winEndsAt, null)
+          assert.equal(s.game.win, null)
+          assert.deepEqual(s.game.call, pause.game.call)
+          assert.deepEqual(s.game.players.map(p => p.score), pause.game.players.map(p => p.score))
+          assert.equal(s.game.phase, i + 1 < batches ? 'turn' : 'over')
+        }
+      }
+      for (const p of table) p.send('again', ref)
+      for (const p of table) {
+        const next = await p.state('game', s => s.game.phase !== 'over')
+        assert.equal(next.mode, mode)
+        assert.equal(next.variant, variant)
+        assert.equal(next.round, practice ? 1 : 2)
+        assert.equal(next.code === ref.code, !practice)
+        assert.equal(next.game.win, null)
+        assert.equal(next.winEndsAt, null)
+        assert.equal(next.game.call, null)
+        assert.ok(next.game.players.every(m => !m.won && !m.score))
+      }
+    })
+  }
+
+  test('胡牌全模式 ' + variant + ' 四人纯流局直接结算', async t => {
+    firstDeal(t, g => {
+      g.wall = []
+      g.players[0].hand = [26]
+    })
+    const { group } = await service(t)
+    const { table, first } = await startTable(group, 'private', variant)
+    table[0].send('act', { id: first[0].id, action: { type: 'discard', tile: 26 } })
+    for (const p of table) {
+      const end = await p.state('game')
+      assert.equal(end.game.phase, 'over')
+      assert.equal(end.game.reason, '牌墙已空')
+      assert.equal(end.game.win, null)
+      assert.equal(end.winEndsAt, null)
+      assert.deepEqual(end.game.birds, [])
+    }
+  })
+}
+
+test('四路连接共享默认两秒展示，拒绝提前操作，重连和切换托管不改变时限或分差', async t => {
+  firstDeal(t, winningDeal)
+  const { group, connect } = await service(t, { win: undefined })
+  const { table, first, ref } = await startTable(group)
+  const [a, b, c] = table
+  const outside = await connect('另一桌')
+  outside.send('create')
+  await outside.state('room')
+  const leaked = []
+  outside.ws.on('message', data => {
+    const msg = JSON.parse(data)
+    if (msg.game || msg.code === ref.code) leaked.push(msg)
+  })
+  const action = { type: 'hu' }
+  a.send('act', { id: first[0].id, action })
+  const snapshots = await Promise.all(table.map(p => p.state('game')))
+  const s = snapshots[0]
+  assert.notEqual(s.id, first[0].id)
+  assert.ok(s.winEndsAt > s.now && s.winEndsAt <= s.now + 2000)
+  assert.deepEqual(s.game.win, { seq: 1, type: 'zimo', tile: null, from: null, winners: [0], deltas: [6, -2, -2, -2] })
+  for (const [seat, current] of snapshots.entries()) {
+    checkPause(current, s)
+    assert.equal(current.game.remaining, 3)
+    assert.equal(current.game.hand.length, first[seat].game.hand.length)
+  }
+  await rejected(a, 'act', { id: first[0].id, action })
+  await rejected(b, 'act', { id: s.id, action: { type: 'discard', tile: 0 } })
+  await rejected(a, 'again', ref)
+  await rejected(a, 'revariant', { ...ref, variant: 'changsha' })
+  await rejected(c, 'interact', { ...ref, kind: 'phrase', key: 'wait' })
+  b.send('trustee', { ...ref, enabled: true })
+  checkPause(await b.state('game', state => state.players[1].trustee), s)
+  b.ws.terminate()
+  checkPause(await a.state('game', state => !state.players[1].online), s)
+  const back = await connect('回来', b.token)
+  const resumed = await back.state('game')
+  assert.ok(resumed.players[1].trustee)
+  checkPause(resumed, s)
+  back.send('trustee', { ...ref, enabled: false })
+  checkPause(await back.state('game'), s)
+  const turn = await back.state('game')
+  assert.ok(turn.now >= s.winEndsAt)
+  assert.ok(turn.deadline >= s.winEndsAt + 20000)
+  assert.notEqual(turn.id, s.id)
+  assert.equal(turn.winEndsAt, null)
+  assert.equal(turn.game.win, null)
+  assert.equal(turn.game.phase, 'turn')
+  assert.equal(turn.game.turn, 1)
+  assert.equal(turn.game.remaining, 2)
+  assert.equal(turn.game.drawn, 2)
+  assert.ok(turn.game.options.hu)
+  assert.deepEqual(turn.game.players.map(p => p.score), s.game.win.deltas)
+  await rejected(back, 'act', { id: s.id, action })
+  outside.send('ping')
+  await outside.next('pong')
+  assert.deepEqual(leaked, [])
+})
 
 test('主动托管只作用于自己，重连保留、接管不延时、服务端在截止前代行', async t => {
   const { group, connect } = await service(t, { bot: 1200, exchange: 30000 })
@@ -445,6 +632,8 @@ function checkNewHand(s, old) {
   assert.equal(s.game.phase, old.game.phase)
   assert.equal(s.game.logs.length, 1)
   assert.equal(s.game.call, null)
+  assert.equal(s.game.win, null)
+  assert.equal(s.winEndsAt, null)
   assert.ok(s.players.every((m, i) => m.online && m.bot === old.players[i].bot && m.trustee === false && m.nextReady === false))
   assert.ok(s.game.players.every(m => m.score === 0 && !m.won && !m.discards.length && !m.melds.length))
 }
@@ -562,6 +751,70 @@ async function friends(a, b, variant = 'sichuan') {
   assert.equal(room.players.length, 2)
   return { code, round }
 }
+
+test('展示中离桌由电脑接替，托管、代打、补位依次胡牌，原房再开不接受旧请求', async t => {
+  firstDeal(t, winningDeal)
+  const { group } = await service(t, { bot: 5, win: 150 })
+  const [a, b] = await group(2)
+  const ref = await friends(a, b)
+  a.send('fillBots', ref)
+  await a.state('game')
+  a.send('trustee', { ...ref, enabled: true })
+  const first = await a.state('game', s => s.game.phase === 'win')
+  assert.deepEqual(first.game.win.winners, [0])
+  b.send('leave', { ...ref, screen: 'game' })
+  await b.state('lobby')
+  const left = await a.state('game', s => s.players[1].bot)
+  checkPause(left, first)
+  assert.ok(!left.players[1].filler && left.players[2].filler)
+  for (const seat of [1, 2]) {
+    const turn = await a.state('game')
+    assert.equal(turn.game.phase, 'turn')
+    assert.equal(turn.game.turn, seat)
+    assert.ok(turn.game.players[0].won)
+    const next = await a.state('game')
+    assert.equal(next.game.phase, 'win')
+    assert.deepEqual(next.game.win.winners, [seat])
+    assert.equal(next.game.win.seq, seat + 1)
+    assert.ok(next.winEndsAt > first.winEndsAt)
+  }
+  const end = await a.state('game')
+  assert.equal(end.game.phase, 'over')
+  assert.deepEqual(end.game.players.map(p => p.score), [6, 2, -2, -6])
+  assert.ok(!end.players[0].trustee)
+  a.send('again', ref)
+  const waiting = await a.state('room')
+  assert.equal(waiting.round, 2)
+  assert.equal(waiting.players.length, 1)
+  b.send('join', { code: ref.code })
+  await b.state('room')
+  a.send('fillBots', { code: ref.code, round: 2 })
+  const next = await a.state('game')
+  assert.equal(next.game.phase, 'exchange')
+  assert.equal(next.game.win, null)
+  assert.equal(next.winEndsAt, null)
+  assert.ok(next.game.players.every(p => !p.won && !p.score))
+  await rejected(a, 'act', { id: first.id, action: exchange(next.game.hand) })
+  await rejected(a, 'trustee', { ...ref, enabled: true })
+  await rejected(a, 'again', ref)
+})
+
+test('展示中最后一名真人离开即销房，原房号不再接受加入', async t => {
+  firstDeal(t, winningDeal)
+  const { group } = await service(t, { win: 1000 })
+  const [a, b] = await group(2)
+  const ref = await friends(a, b)
+  a.send('fillBots', ref)
+  const first = await a.state('game')
+  a.send('act', { id: first.id, action: { type: 'hu' } })
+  await a.state('game', s => s.game.phase === 'win')
+  for (const p of [a, b]) {
+    p.send('leave', { ...ref, screen: 'game' })
+    await p.state('lobby')
+  }
+  a.send('join', { code: ref.code })
+  assert.match((await a.next('error')).message, /没有找到/)
+})
 
 test('好友房断线保留房主与真人座位，主动离开后移交给在线真人', async t => {
   const { group, connect } = await service(t)
