@@ -2,6 +2,26 @@
 
 同源 /ws，JSON，座位 0..3，牌值 0..26 依次为一到九万、筒、条，花色 0..2。牌值 27 为红中。所有时间为毫秒。
 
+## 账号和历史查询
+
+账号开启后，客户端在同一站点用 HTTP 接口管理登录状态，生产使用 HTTPS。路径前缀为 `/api/account/`，POST 只收 JSON，出错返回非 2xx 和 `{error}`。禁用时接口返回 503，游客对局保持开放。
+
+| 接口 | 参数和结果 |
+| --- | --- |
+| POST code | `{email,purpose}`，用途为 `register` 或 `reset`。只向相应的目标邮箱发送，响应中不含验证码。 |
+| POST register | `{email,name,password,code}`，验证成功后创建会话，返回 `{ok:true,user}`。 |
+| POST login | `{email,password}`，成功返回 `{ok:true,user}`。 |
+| POST reset | `{email,password,code}`，验证后重置密码并撤销旧会话，需重新登录。 |
+| POST logout | `{}`，退出当前浏览器。 |
+| GET me | `{ok:true,user}`，用户包含 `uid,name,email`，未登录时为 `null`。 |
+| GET history | 仅当前用户，`mode=all/private/match/practice`，`page` 从 1 起。返回 `{page,pageSize,stats,items}`，统计含 `count,wins,score,zimo`，每页最多 10 局。 |
+
+历史按结算时间倒序，包含 `endedAt,mode,variant,round,seat,reason,players` 和好友组进度。各座位只含当时昵称、电脑标记、净分、胡法、胡牌、牌型和成功杠数。开局固定参赛者，按终局事件和座位去重。查询不接受客户端指定的用户编号。
+
+登录会话有效期 30 天，通过 HttpOnly Cookie 建立。WebSocket 握手校验来源与会话，开启账号时仅本人收到的 `welcome` 附带 `accounts:true,user`。`hello.token` 仍仅用于临时座位重连，必须与原身份匹配。退出、过期或重置撤销的连接以 4003 关闭。牌局广播不带账号编号或邮箱。
+
+## 牌桌消息
+
 create、practice、match 请求可带 variant。仅支持 sichuan（默认）、changsha 和 hongzhong。queue、room、game 状态都给出 variant。匹配按此值分队列。加入房间、刷新恢复、再来一局时采用服务端保存的桌面玩法。
 
 客户端首条 {type:"hello", token?, name}。服务端返回 {type:"welcome",token,lanUrl?}，其中 lanUrl 为本机回环访问时可用的局域网站点根地址，之后推送 state。客户端会话令牌存 sessionStorage，刷新可用。被接管的旧连接以 4001 关闭。

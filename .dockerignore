@@ -10,3 +10,7 @@
 deploy/*
 !deploy/Caddyfile
 !deploy/probe.mjs
+**/.env*
+**/account.env
+**/*.sqlite
+**/*.sqlite-*

@@ -2,14 +2,38 @@
 
 游戏前后端在同一个镜像里。以下以 **Linux x86_64 服务器、宿主机 Nginx、麻将专用子域名** 为例。继续使用原有域名、证书和 443 端口。无需 Compose，服务器无需安装 Node.js。三种玩法共用一个容器。
 
+**只玩游客局，直接部署即可。** 如需邮箱登录和战绩，首次启动前按下节在服务器配置一次。已在用账号的服务器升级前请先[备份账号数据](#备份和恢复)。
+
+## 开启邮箱登录和战绩
+
+1. 在服务器创建仅部署账号可读的 `/etc/mahjong/account.env`，权限设为 `600`。内容参照[配置模板](../deploy/account.env.example)。每行填写一项，等号两侧不加空格，值不用引号。`SMTP_USER` 填 SMTP 登录名，`SMTP_FROM` 填服务商允许的发件邮箱，`SMTP_PASSWORD` 填授权码。真实文件留在服务器，勿提交、打包或发送给他人。
+
+   ```dotenv
+   GAME_ORIGIN=https://mj.example.com
+   SMTP_ENABLED=true
+   SMTP_HOST=smtp.qq.com
+   SMTP_PORT=465
+   SMTP_USER=
+   SMTP_FROM=
+   SMTP_PASSWORD=
+   SMTP_SSL=true
+   SMTP_TO=
+   ```
+
+2. 将 `GAME_ORIGIN` 替换为玩家实际访问的 HTTPS 源，非标准端口要写全，如 `https://mj.example.com:8443`。不带路径。QQ 邮箱先开启 SMTP 并创建授权码。若使用 Linux DO 邮箱，将主机改为 `mail.linux.do`，端口仍为 `465`、`SMTP_SSL=true`，换用对应服务的账号和授权信息。请以服务商配置和下方连通性测试为准。使用 587 等 STARTTLS 端口时设 `SMTP_SSL=false`，仍[强制加密并校验证书](https://nodemailer.com/smtp)。`SMTP_TO` 留空，验证码只发往本次注册或重置的邮箱，10 分钟有效。
+3. 运行下方任一部署命令。单容器、离线包和 `deploy/deploy.sh` 都自动读取上述文件。自选路径时，在启动前执行 `export MAHJONG_ACCOUNT_ENV=/服务器绝对路径/account.env`，后续更新也要保留该设置。更改邮件配置后重新执行部署命令以重建容器。凭据由运行环境传给游戏进程，有 Docker 管理权限的人能查看，勿公开 `docker inspect` 和 Compose 的完整配置。
+4. 启动后运行 `docker exec mahjong node server/account/check-mail.js`，只检查 SMTP 连接、加密及认证，[不会发邮件或验证最终投递](https://nodemailer.com/smtp#verifying-the-connection)。如遇超时，检查服务器 DNS、出站端口和邮件服务可用性。认证失败则核对登录名和授权码。再用自己的邮箱在 HTTPS 大厅进行一次注册收信测试。使用 Compose 时将上面的 `mahjong` 换成 `"$(docker ps -q --filter label=com.docker.compose.project=sichuan-mahjong --filter label=com.docker.compose.service=game)"`。
+
+未设 `SMTP_ENABLED=true` 时只开放游客功能。启用后缺少必要字段会报配置错误。数据目录由容器设置，本机调试时可用 `node --env-file=外部文件路径 server/index.js`，另填 `MAHJONG_DATA_DIR` 指向项目外的私有目录。仅开发时可用 `GAME_ORIGIN=http://127.0.0.1:3000`。
+
 ## 方案一 · 离线部署，只上传一个文件
 
-服务器执行 `uname -m`。如果是 `x86_64`，在 Windows 项目根目录执行 `.\deploy\pack.cmd`，将 `release/mahjong-1.3.0-amd64.run` 以二进制方式上传。已有该包可直接上传。若为 `aarch64`，执行 `.\deploy\pack.cmd --arch arm64`，上传和执行时把文件名中的 `amd64` 改成 `arm64`。
+服务器执行 `uname -m`。如果是 `x86_64`，在 Windows 项目根目录执行 `.\deploy\pack.cmd`，将 `release/mahjong-1.9.0-amd64.run` 以二进制方式上传。已有该包可直接上传。若为 `aarch64`，执行 `.\deploy\pack.cmd --arch arm64`，上传和执行时把文件名中的 `amd64` 改成 `arm64`。
 
 在服务器的上传目录中，用有 Docker 权限的账号运行以下命令。
 
 ```bash
-bash mahjong-1.3.0-amd64.run
+bash mahjong-1.9.0-amd64.run
 curl -fsS http://127.0.0.1:13000/healthz
 ```
 
@@ -21,7 +45,7 @@ curl -fsS http://127.0.0.1:13000/healthz
 
 在阿里云 ACR 确认有 `yby6/mahjong` 仓库，建议用私有仓库。以下默认沿用杭州仓库域名。以控制台的「访问凭证」和「仓库基本信息」为准。若控制台给出 `crpi-...` 新域名，须在本机和服务器使用相同域名。参见[阿里云推送和拉取镜像](https://help.aliyun.com/zh/acr/user-guide/use-a-container-registry-personal-edition-instance-to-push-and-pull-images)。
 
-这台 Windows 开发机已备好 1.3.0 镜像和 crane 工具。在项目根目录的 PowerShell 执行以下命令。按提示在本机输入 ACR 登录名和镜像仓库访问密码，或使用 `deploy/.local-config`。不要把凭证写进脚本或发到聊天里。
+在 Windows 运行 `.\deploy\pack.cmd` 生成 1.9.0 镜像归档，准备好 crane 工具后，在项目根目录的 PowerShell 执行以下命令。按提示在本机输入 ACR 登录名和镜像仓库访问密码，或使用 `deploy/.local-config`。仓库凭证和服务器发信设置分开保存。
 
 ```powershell
 .\deploy\push.cmd --archive
@@ -39,7 +63,7 @@ bash run.sh
 curl -fsS http://127.0.0.1:13000/healthz
 ```
 
-脚本会拉取 `registry.cn-hangzhou.aliyuncs.com/yby6/mahjong:1.3.0`，以 `mahjong` 为容器名启动，映射 `127.0.0.1:13000:3000`，验证首页和 WebSocket 握手。健康接口返回 `{"ok":true}`。无需在云安全组开放 13000。若同名容器由其他命令创建，脚本会退出并保留原容器。
+脚本会拉取 `registry.cn-hangzhou.aliyuncs.com/yby6/mahjong:1.9.0`，以 `mahjong` 为容器名启动，映射 `127.0.0.1:13000:3000`，验证首页和 WebSocket 握手。健康接口返回 `{"ok":true}`。无需在云安全组开放 13000。若同名容器由其他命令创建，脚本会退出并保留原容器。
 
 ## 接入已有 Nginx
 
@@ -50,6 +74,7 @@ location / {
     proxy_pass http://127.0.0.1:13000;
     proxy_http_version 1.1;
     proxy_set_header Host $http_host;
+    proxy_set_header X-Forwarded-Proto $scheme;
     proxy_set_header Upgrade $http_upgrade;
     proxy_set_header Connection "upgrade";
     proxy_read_timeout 300s;
@@ -62,10 +87,43 @@ sudo nginx -t && sudo nginx -s reload
 
 用手机移动数据打开 `https://你的域名/healthz`，再打开域名首页创建房间。用其他网络打开邀请链接，验证四人能进同一桌。页面正常但一直断线时检查 `/ws` 是否返回 101。完整跨网检查见[验收表](deployment-caddy.md#公网验收)。
 
+## 备份和恢复
+
+单容器将账号和战绩保存在 [Docker 命名卷](https://docs.docker.com/engine/storage/volumes/) `mahjong-data`，Compose 使用独立的 `sichuan-mahjong_game_data`。数据库位于容器内 `/data/account/mahjong.sqlite`，目录属主为 `1000:1000`。只运行一个游戏实例。更新和容器回退均保留卷，房间和当前对局会随重启结束。不要执行 `docker compose down -v` 或清理备份卷。
+
+空桌后停服备份整个数据目录。下面在 Bash 中运行，文件写入当前私有目录。Compose 请将 `container` 换成游戏容器 ID。备份含账号和会话数据，需限制访问并异地加密保存，邮件配置另存。
+
+```bash
+container=mahjong
+image=$(docker inspect -f '{{.Image}}' "$container")
+volume=$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/data"}}{{.Name}}{{end}}{{end}}' "$container")
+backup="mahjong-$(date +%Y%m%d-%H%M%S).tar.gz"
+(
+  set -eu
+  umask 077
+  test -n "$volume"
+  docker stop "$container"
+  trap 'docker start "$container" >/dev/null' EXIT
+  docker run --rm --network none --mount "type=volume,src=$volume,dst=/data,readonly" \
+    "$image" tar -C /data/account -czf - . > "$backup"
+  tar -tzf "$backup" | grep -Fx './mahjong.sqlite'
+)
+```
+
+**需要恢复时才执行下列命令。** 先设置 `image` 为已加载的兼容游戏镜像，如 `mahjong:1.9.0`，`backup` 为可信备份路径。恢复到全新卷并检查数据库，保留原卷。确认输出 `ok` 后，保持导出的卷名重新执行部署。下次升级也使用同一卷名，切回旧卷可恢复旧数据。
+
+```bash
+export MAHJONG_DATA_VOLUME="mahjong-restore-$(date +%s)"
+docker run --rm -i --network none --mount "type=volume,src=$MAHJONG_DATA_VOLUME,dst=/data" \
+  "$image" tar -C /data/account -xzf - < "$backup" &&
+docker run --rm --network none --mount "type=volume,src=$MAHJONG_DATA_VOLUME,dst=/data" \
+  "$image" node -e 'const db=new (require("node:sqlite").DatabaseSync)("/data/account/mahjong.sqlite",{readOnly:true}); console.log(db.prepare("PRAGMA quick_check").get().quick_check)'
+```
+
 ## 备用操作
 
-- **只有镜像归档时**　将镜像与 `run.sh` 上传后，[导入镜像](https://docs.docker.com/reference/cli/docker/image/load/)并运行 `docker load -i mahjong-amd64.tar.gz && bash run.sh --local 1.3.0`，随后接入 Nginx。按架构和实际版本号调整命令。源码包 `mahjong.tar.gz` 不能作为镜像导入。
+- **只有镜像归档时**　将镜像与 `run.sh` 上传后，[导入镜像](https://docs.docker.com/reference/cli/docker/image/load/)并运行 `docker load -i mahjong-amd64.tar.gz && bash run.sh --local 1.9.0`，随后接入 Nginx。按架构和实际版本号调整命令。源码包 `mahjong.tar.gz` 不能作为镜像导入。
 - **更换仓库**　用 `ALIYUN_REGISTRY`、`NAMESPACE`、`IMAGE_NAME` 环境变量覆盖默认值。例：本机 PowerShell 设置 `$env:ALIYUN_REGISTRY='你的ACR域名'`，服务器 Bash 设置 `export ALIYUN_REGISTRY='你的ACR域名'` 并执行 `docker login "$ALIYUN_REGISTRY"`。ARM 版发布前在 PowerShell 设置 `$env:DOCKER_PLATFORM='linux/arm64'`。
-- **下次发布新代码**　在有 Docker Buildx 的开发机，先登录或按 [配置样例](../deploy/.local-config.example) 填写仅自己可读的 `deploy/.local-config`。执行 `bash deploy/push.sh 1.3.1`，Windows 也可执行 `.\deploy\push.cmd 1.3.1`。新代码须重新构建，勿加 `--archive`。服务器执行 `bash run.sh 1.3.1`。可先传 `--dry-run` 预览目标。更换到旧版本时使用相应旧标签。房间、排队和积分存于内存，重启会清空，请等空桌再更新。
+- **下次发布新代码**　在有 Docker Buildx 的开发机，先登录或按 [配置样例](../deploy/.local-config.example) 填写仅自己可读的 `deploy/.local-config`。执行 `bash deploy/push.sh 1.9.1`，Windows 也可执行 `.\deploy\push.cmd 1.9.1`。新代码须重新构建，勿加 `--archive`。服务器执行 `bash run.sh 1.9.1`。可先传 `--dry-run` 预览目标。更换到旧版本时使用相应旧标签。房间、排队和积分存于内存，重启会清空，请等空桌再更新。
 - **Nginx 也在容器里**　普通桥接网络下，Nginx 容器的 127.0.0.1 指向它自身。将两个容器接入同一个用户自定义 Docker 网络，代理改成 `http://mahjong:3000`。每次替换游戏容器后重新接入该网络并重载 Nginx。
 - **新服务器没有反向代理**　可按[另一套 Caddy 部署说明](deployment-caddy.md)操作。已有 Nginx 占用 80/443 时不要运行 `deploy/deploy.sh`。

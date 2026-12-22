@@ -1,31 +1,7 @@
-import { dialog, esc, icon } from '../ui.js'
+import { dialog, esc, icon, lazyPanel } from '../ui.js'
 
-// Keep optional dialogs off the lobby request path. A failed module fetch needs a fresh URL.
-function onDemand(name) {
-  let pending, attempt = 0
-  return () => {
-    if (pending) return pending
-    const link = document.createElement('link')
-    link.rel = 'stylesheet'
-    link.href = '/series/'+name+'.css'
-    const styles = new Promise((resolve, reject) => {
-      link.onload = resolve
-      link.onerror = reject
-      document.head.append(link)
-    })
-    const retry = attempt ? '?retry='+attempt : ''
-    pending = Promise.all([import('./'+name+'.js'+retry), styles]).then(([panel]) => panel)
-      .catch(error => {
-        link.remove()
-        pending = null
-        attempt++
-        throw error
-      })
-    return pending
-  }
-}
-export const loadQr = onDemand('qr')
-export const loadReport = onDemand('report')
+export const loadQr = lazyPanel('/series/qr')
+export const loadReport = lazyPanel('/series/report')
 
 export function canConfigure(s) {
   return !!s?.series && s.mode === 'private' && s.hostSeat === s.seat &&

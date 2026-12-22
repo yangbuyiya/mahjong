@@ -2,6 +2,11 @@ node_modules/
 .tmp/
 *.log
 .env
+.env.*
+!.env.example
+account.env
+*.sqlite
+*.sqlite-*
 release/
 .local-config
 .openidea/

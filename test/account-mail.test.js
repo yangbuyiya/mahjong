@@ -1,0 +1,140 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { resolve } from 'node:path'
+import { spawnSync } from 'node:child_process'
+import nodemailer from 'nodemailer'
+import { accountConfig } from '../server/account/mail.js'
+
+// Reserved test domains, dummy SMTP settings and a transport double. No real delivery.
+const env = {
+  NODE_ENV:'production', GAME_ORIGIN:'https://mj.example.test:8443', MAHJONG_DATA_DIR:'test-data',
+  SMTP_ENABLED:'true', SMTP_HOST:'smtp.example.test', SMTP_PORT:'465', SMTP_SSL:'true',
+  SMTP_USER:'sender@example.test', SMTP_FROM:'sender@example.test', SMTP_PASSWORD:'test-only',
+  SMTP_TO:'never@example.test'
+}
+const input = {email:'guest+1@example.test', code:'007825', purpose:'register'}
+
+function capture(t, send = async message => ({accepted:message.envelope.to})) {
+  const sent = []
+  let transport
+  t.mock.method(nodemailer,'createTransport', options => {
+    transport = options
+    return {sendMail:message => {sent.push(message);return send(message)}}
+  })
+  return {sent, options:()=>transport}
+}
+
+test('未启用 SMTP 保留游客模式，不创建邮件连接', t => {
+  const {options} = capture(t)
+  for (const config of [{},{...env, SMTP_ENABLED:undefined},{...env, SMTP_ENABLED:'false'}]) {
+    assert.equal(accountConfig(config),undefined)
+  }
+  assert.equal(options(),undefined)
+})
+
+test('注册和重置使用独立文案，保留验证码前导零，只投递到玩家本人', async t => {
+  const {sent,options} = capture(t)
+  const {origin,dbPath,sendCode} = accountConfig(env)
+  assert.equal(origin,env.GAME_ORIGIN)
+  assert.equal(dbPath,resolve(env.MAHJONG_DATA_DIR,'mahjong.sqlite'))
+  assert.equal(options().secure,true)
+  assert.equal(options().port,465)
+  assert.equal(options().tls.rejectUnauthorized,true)
+  assert.deepEqual(options().auth,{user:env.SMTP_USER,pass:env.SMTP_PASSWORD})
+  await sendCode(input)
+  await sendCode({...input,purpose:'reset'})
+  assert.equal(sent.length,2)
+  for (const [i,message] of sent.entries()) {
+    assert.equal(message.to.address,input.email)
+    assert.deepEqual(message.envelope,{from:env.SMTP_FROM,to:[input.email]})
+    assert.match(message.subject,i ? /重置密码/ : /注册账号/)
+    assert.doesNotMatch(message.subject,/007825/)
+    assert.match(message.text,/007825/)
+    assert.match(message.text,/10 分钟/)
+    assert.doesNotMatch(JSON.stringify(message),/never@example|test-only/)
+  }
+})
+
+test('允许本地开发地址，非直连 TLS 必须升级 STARTTLS', t => {
+  const {options} = capture(t)
+  for (const host of ['localhost','127.0.0.1','[::1]']) {
+    const root = 'http://'+host+':3000'
+    const config = accountConfig({...env,NODE_ENV:'development',GAME_ORIGIN:root+'/',SMTP_SSL:'false',SMTP_PORT:'587'})
+    assert.equal(config.origin,root)
+  }
+  assert.equal(options().secure,false)
+  assert.equal(options().requireTLS,true)
+  assert.equal(options().port,587)
+  assert.equal(options().tls.rejectUnauthorized,true)
+})
+
+test('无效的站点和发信配置拒绝启用，错误仅显示配置名', t => {
+  const {options} = capture(t)
+  for (const [field,bad] of Object.entries({
+    GAME_ORIGIN:['http://mj.example.test','http://127.0.0.1:3000','https://a.test/path','https://a.test?x',
+      'https://secret@a.test','https://a.test#x','invalid'],
+    SMTP_PORT:['1.5','0','65536','465tail'], SMTP_HOST:['https://smtp.example.test'],
+    SMTP_SSL:['disabled'], SMTP_FROM:['secret@example.test,second@example.test','user@example.test\r\nBcc:'],
+    SMTP_PASSWORD:['','secret\n'],MAHJONG_DATA_DIR:['']
+  })) {
+    for (const value of bad) assert.throws(()=>accountConfig({...env,[field]:value}),
+      {message:'请检查账号配置 '+field})
+  }
+  assert.throws(()=>accountConfig({...env,NODE_ENV:'development',GAME_ORIGIN:'http://localhost.example.test'}))
+  assert.equal(options(),undefined)
+})
+
+test('发信器拒绝多收件人、过长邮箱、换行注入、错误用途与错误验证码格式', async t => {
+  const {sent} = capture(t)
+  const {sendCode} = accountConfig(env)
+  for (const email of ['bad','a@b.test,b@c.test','a@b.test;other@x.test','a@b.test\r\nCc:target@x.test',
+    'name<a@example.test>','a'.repeat(65)+'@example.test','a@'+'long.'.repeat(51)+'test']) {
+    await assert.rejects(sendCode({...input,email}),{message:'验证码邮件参数无效'})
+  }
+  for (const fields of [{code:'1234'},{code:123456},{code:'123456\n'},{purpose:'other'}])
+    await assert.rejects(sendCode({...input,...fields}))
+  assert.equal(sent.length,0)
+})
+
+test('SMTP 错误和拒收不向外泄漏邮箱、验证码及凭据', async t => {
+  capture(t,async message => {
+    if (message.subject.includes('注册')) throw new Error(input.email+input.code+env.SMTP_PASSWORD)
+    return {accepted:[], rejected:[input.email]}
+  })
+  const {sendCode} = accountConfig(env)
+  for (const purpose of ['register','reset']) {
+    await assert.rejects(sendCode({...input,purpose}), {message:'验证码邮件发送失败'})
+  }
+})
+
+test('SMTP 巡检仅显式验证连接与认证，不发邮件、不返回服务器原始响应', async t => {
+  const verify = t.mock.fn(async () => true)
+  const sendMail = t.mock.fn()
+  t.mock.method(nodemailer,'createTransport',() => ({verify,sendMail}))
+  const {verifyMail} = accountConfig(env)
+  assert.equal(verify.mock.callCount(),0)
+  await verifyMail()
+  assert.equal(verify.mock.callCount(),1)
+  for (const [code,hint] of [['ETIMEDOUT','超时'],['EDNS','解析'],['EAUTH','认证'],['ETLS','加密'],['ESOCKET','检查失败']]) {
+    verify.mock.mockImplementation(async () => {
+      throw Object.assign(new Error(env.SMTP_USER+env.SMTP_PASSWORD+input.code),{code})
+    })
+    await assert.rejects(verifyMail(),error => {
+      assert.match(error.message,new RegExp(hint))
+      assert.doesNotMatch(error.stack,/example\.test|test-only|007825/)
+      return true
+    })
+  }
+  assert.equal(sendMail.mock.callCount(),0)
+})
+
+test('巡检命令在游客模式和未填配置下给出安全错误并退出', () => {
+  for (const [SMTP_ENABLED,hint] of [['false','游客模式'],['true','SMTP_FROM']]) {
+    const result = spawnSync(process.execPath,['server/account/check-mail.js'],{
+      env:{...env,SMTP_FROM:'',SMTP_ENABLED}, encoding:'utf8'
+    })
+    assert.equal(result.status,1)
+    assert.match(result.stderr,new RegExp(hint))
+    assert.doesNotMatch(result.stderr,/example\.test|test-only|007825/)
+  }
+})

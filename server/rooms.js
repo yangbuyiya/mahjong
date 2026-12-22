@@ -3,6 +3,7 @@ import { WebSocket } from 'ws'
 import { createGame, view, act, autoAction, resumeWin } from './game.js'
 import { createWinWindow } from './win-window.js'
 import { FriendSeries } from './series.js'
+import { captureSeats } from './account/history.js'
 import { sayings } from '../public/sayings.js'
 
 const defaults = { exchange: 30000, lack: 30000, turn: 20000, claim: 10000, bot: 700, grace: 90000 }
@@ -51,7 +52,8 @@ function error(ws, message) {
 // A session owns one connection and at most one queue entry or room seat.
 // All commands run synchronously, so cancel and the fourth join have a single order.
 export class Rooms {
-  constructor(timings) {
+  constructor(timings,accounts) {
+    this.accounts = accounts
     this.timing = { ...defaults, ...timings }
     this.sessions = new Map()
     this.queues = ['sichuan', 'changsha', 'hongzhong'].map(variant => ({ variant, waiting: new Set() }))
@@ -66,7 +68,7 @@ export class Rooms {
     for (const queue of this.queues) queue.waiting.clear()
   }
 
-  attach(ws, lanUrl) {
+  attach(ws, lanUrl, enabled = false, user) {
     let p
     const helloTimeout = setTimeout(() => ws.close(4000, 'hello timeout'), 10000).unref()
     let credit = 32
@@ -74,6 +76,7 @@ export class Rooms {
     ws.on('error', () => ws.terminate())
     ws.on('message', (data, binary) => {
       if (ws.readyState !== WebSocket.OPEN) return
+      if (ws.accountKey && !this.accounts.auth.valid(ws.accountKey)) return ws.close(4003,'session expired')
       const now = Date.now()
       credit = Math.min(32, credit + (now - last) / 80) - 1
       last = now
@@ -89,16 +92,19 @@ export class Rooms {
         if (msg?.type !== 'hello') return error(ws, '请先连接游戏')
         clearTimeout(helloTimeout)
         p = this.sessions.get(msg.token)
+        // A seat token can resume a connection only under its original identity.
+        if (p && p.uid !== user?.uid) p = null
         if (!p) {
           const token = randomBytes(32).toString('hex')
-          p = { token, name: playerName(msg.name) || '牌友' + randomInt(1000, 10000), bot: false }
+          p = { token, uid:user?.uid, name:user?.name || playerName(msg.name) || '牌友' + randomInt(1000, 10000), bot: false }
           this.sessions.set(token, p)
         }
+        if (user && !p.room && !this.queueOf(p)) p.name = user.name
         const old = p.ws
         p.ws = ws
         clearTimeout(p.expire)
         old?.close(4001, 'session resumed')
-        send(ws, { type: 'welcome', token: p.token, lanUrl })
+        send(ws, { type: 'welcome', token: p.token, lanUrl, ...(enabled && {accounts:true,user:user ?? null}) })
         if (p.room) this.refresh(p.room)
         else this.state(p)
       } else if (p.ws === ws) {
@@ -186,6 +192,16 @@ export class Rooms {
       case 'name': {
         const name = playerName(msg.name)
         if (!name) return error(ws, '请输入昵称')
+        if (p.uid) {
+          try { this.accounts.auth.rename(p.uid,name) }
+          catch { return error(ws, '修改昵称失败，请稍后重试') }
+          for (const other of this.sessions.values()) {
+            if (other!==p && other.uid===p.uid && !other.room && !this.queueOf(other)) {
+              other.name = name
+              this.state(other)
+            }
+          }
+        }
         p.name = name
         return this.state(p)
       }
@@ -195,6 +211,7 @@ export class Rooms {
         const room = this.rooms.get(msg.code)
         if (!room || room.mode !== 'private') return error(ws, '没有找到该房间，请检查房号')
         if (room.game || room.players.length >= 4) return error(ws, '房间已满或已经开局')
+        if (p.uid && room.players.some(m=>m.uid===p.uid)) return error(ws,'此账号已在房间内')
         return this.enter(room, [p])
       }
       case 'practice':
@@ -231,6 +248,7 @@ export class Rooms {
       // Remove sockets already closing even if their close event has not run.
       const { waiting } = queue
       for (const m of waiting) if (!online(m)) waiting.delete(m)
+      if (p.uid && [...waiting].some(m=>m.uid===p.uid)) return error(p.ws,'此账号已在匹配中')
       waiting.add(p)
       if (waiting.size < 4) return this.notifyQueue(queue)
       players = Array.from(waiting)
@@ -435,7 +453,10 @@ export class Rooms {
     const g = room.game
     // A partial simultaneous decision, refresh or reconnect must not extend the window.
     if (g && g.step !== room.step) {
-      if (room.step == null) room.series?.begin(room.players)
+      if (room.step == null) {
+        room.series?.begin(room.players)
+        room.roster = captureSeats(room)
+      }
       room.step = g.step
       room.id = randomBytes(12).toString('hex')
       const now = Date.now()
@@ -444,6 +465,11 @@ export class Rooms {
       room.deadline = room.winWindow || g.phase === 'over' ? null : now + duration
       room.botAt = room.deadline === null ? null : now + this.timing.bot
       if (g.phase === 'over') {
+        try { this.accounts?.history.save(room.roster,g,room.id,now) }
+        catch {
+          console.error('保存战绩失败，请检查数据库可用性')
+          for (const p of room.players) if (p.uid) error(p.ws,'本局战绩保存失败，请先保存战报')
+        }
         for (const p of room.players) p.trustee = false
       }
     }

@@ -1,4 +1,4 @@
-import { $, esc, icon, play, dialog, toast, audioButton } from './ui.js'
+import { $, esc, icon, play, dialog, toast, audioButton, lazyPanel } from './ui.js'
 import { updateTable, clearTable, tableClick, tick, suspendTable } from './table.js'
 import { variants, choose, selector, variant, regionalRules, onlineRules } from './themes.js'
 import { toggleMusic, resumeMusic } from './music.js'
@@ -18,6 +18,8 @@ if (!document.fullscreenEnabled) $('[data-do="full"]').hidden = true
 const nick = localStorage.getItem('name') || '牌友' + Math.floor(1000 + Math.random()*9000)
 $('#name').textContent = nick
 let state, socket, lan, retry=500, ready=false, queueStart=0, ping, first=true
+const loadAccount = lazyPanel('/account/panel')
+let user = null, enabled = false, reconnect
 const invitation = new URLSearchParams(location.search).get('room')
 if (invitation !== null) history.replaceState(null,'','/')
 
@@ -26,16 +28,41 @@ function send(type, fields={}) {
   socket.send(JSON.stringify({type,...fields}))
   if (type === 'practice') preloadCalls()
 }
+// A game token belongs to the current identity only. Reconnect with the new
+// HttpOnly cookie, never with an account number supplied by the client.
+function accountChanged() {
+  sessionStorage.removeItem('session')
+  $('#modal').close()
+  $('#modal').replaceChildren()
+  user = null
+  ready = false
+  $('#name').textContent = localStorage.getItem('name') || nick
+  $('[data-do=account] span').textContent = '账号'
+  socket?.close()
+  connect()
+}
 function connect() {
+  clearTimeout(reconnect)
   let initialSnapshot=true
-  socket = new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/ws')
-  socket.onopen = () => socket.send(JSON.stringify({
-    type:'hello', token:sessionStorage.getItem('session'), name:$('#name').textContent,
-  }))
+  const ws = socket = new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/ws')
+  socket.onopen = () => {
+    if (ws!==socket) return
+    ws.send(JSON.stringify({
+      type:'hello', token:sessionStorage.getItem('session'), name:localStorage.getItem('name') || nick,
+    }))
+  }
   socket.onmessage = event => {
+    if (ws!==socket) return
     const message = JSON.parse(event.data)
     switch (message.type) {
       case 'welcome':
+        if (user?.uid !== message.user?.uid) {
+          $('#modal').close()
+          $('#modal').replaceChildren()
+        }
+        enabled = !!message.accounts
+        user = message.user ?? null
+        $('[data-do=account] span').textContent = user?'我的':'账号'
         retry=500
         ready=true
         lan=message.lanUrl
@@ -67,6 +94,7 @@ function connect() {
     }
   }
   socket.onclose = e => {
+    if (ws!==socket) return
     resetVoice()
     suspendTable()
     clearInteractions()
@@ -80,7 +108,14 @@ function connect() {
       $('#lost').innerHTML='该座位已在另一页面打开 <button onclick="location.reload()">重新进入大厅</button>'
       return
     }
-    setTimeout(connect,retry)
+    if (e.code===4003) {
+      $('#modal').close()
+      $('#modal').replaceChildren()
+      user = null
+      $('#name').textContent=localStorage.getItem('name') || nick
+      sessionStorage.removeItem('session')
+    }
+    reconnect=setTimeout(connect,retry)
     retry=Math.min(5000,retry*1.6)
   }
 }
@@ -153,9 +188,10 @@ function render(s,initialSnapshot) {
     resetVoice()
     clearTable()
   }
-  if (s.name!==state?.name) {
+  if (s.name!==state?.name || $('#name').textContent!==s.name) {
     $('#name').textContent=s.name
-    localStorage.setItem('name',s.name)
+    if (user) user.name=s.name
+    else localStorage.setItem('name',s.name)
   }
   if (s.screen!==state?.screen) {
     document.body.dataset.screen=s.screen
@@ -187,6 +223,17 @@ document.addEventListener('click', async e=>{
   if (state?.game?.phase==='win' && !['exit','leave','close','voice','music','sound','full','trustee'].includes(action)) return
   if(action!=='sound') play()
   switch(action) {
+    case 'account': case 'history': {
+      if (!ready) return toast('正在连接，请稍候')
+      const active = socket
+      try {
+        const panel = await loadAccount()
+        if (active!==socket || !ready || state?.screen!=='lobby' || $('#modal').open) return
+        const show = action==='account' ? panel.showAccount : panel.showHistory
+        show({user,enabled,onChange:accountChanged})
+      } catch { toast('账号面板加载失败，请重试') }
+      break
+    }
     case 'sound': audioButton(true); play([440,660]);break
     case 'music': toggleMusic();break
     case 'voice': toggleVoice();break

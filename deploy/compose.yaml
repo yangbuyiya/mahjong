@@ -8,6 +8,19 @@ services:
     restart: unless-stopped
     init: true
     read_only: true
+    volumes:
+      - game_data:/data
+    environment:
+      - NODE_ENV=production
+      - MAHJONG_DATA_DIR=/data/account
+      - GAME_ORIGIN
+      - SMTP_ENABLED
+      - SMTP_HOST
+      - SMTP_PORT
+      - SMTP_USER
+      - SMTP_FROM
+      - SMTP_PASSWORD
+      - SMTP_SSL
     security_opt: ["no-new-privileges:true"]
     cap_drop: [ALL]
     healthcheck:
@@ -42,5 +55,7 @@ services:
     logging: *logs
 
 volumes:
+  game_data:
+    name: ${MAHJONG_DATA_VOLUME:-sichuan-mahjong_game_data}
   caddy_data:
   caddy_config:

@@ -1,0 +1,182 @@
+#modal[open]:has(.account-panel) {
+  --primary:var(--jade);--muted:#70583d;--accent-bg:#e2efe4;--border:#dcbd89;
+  display:flex;flex-direction:column;padding:0;overflow:hidden;
+  width:min(94vw,440px);max-height:92dvh;
+  background:linear-gradient(150deg,#fffdf4,#fff0cf);border:2px solid #cb9c53;border-radius:20px;
+  box-shadow:0 16px 55px #1c170c52,inset 0 0 0 4px #fff9df,inset 0 0 0 5px #e2c68d
+}
+[data-region=hunan] #modal[open]:has(.account-panel) {--accent-bg:#f7e1ec}
+[data-skin=spring] #modal[open]:has(.account-panel) {--primary:#9f2011;--accent-bg:#ffe0cc}
+#modal:has(.account-panel) h2 {
+  flex:none;margin:0;display:flex;align-items:center;justify-content:center;gap:.4em;
+  padding:.45em 2em;font:bold 26px/1.18 KaiTi,var(--serif);color:#fff2bb;
+  text-shadow:0 2px 1px #341f125c;border-bottom:3px double #e4b668;
+  background:repeating-radial-gradient(ellipse at 50% 170%,transparent 0 9px,#ffdfa410 10px 11px),
+    linear-gradient(110deg,#0003,transparent 46%,#0004),var(--primary)
+}
+#modal:has(.account-panel) h2 .game-logo {width:1.8em;aspect-ratio:1}
+#modal:has(.account-panel) .close {
+  top:12px;right:12px;width:40px;height:40px;color:#fff3c5;
+  border-radius:50%;border:1px solid #ffe4ac73;background:#170e041a
+}
+#modal:has(.account-panel) form {display:flex;flex-direction:column;min-height:0}
+.account-panel {
+  padding:1.1em clamp(20px,5vw,32px) 1.4em;overflow:auto;
+  font-size:clamp(14px,3.9vw,16px);overscroll-behavior:contain;scrollbar-width:thin
+}
+.account-panel button {min-height:2.7em}
+.account-panel button:not(.jade) {color:var(--primary)}
+.account-tabs,.history-filters {
+  display:flex;align-items:center;gap:.3em;flex:none;
+  background:#d9b47029;border:1px solid #e2c38c;border-radius:11px;padding:3px
+}
+.account-tabs button,.history-filters button {
+  flex:1;border-radius:8px;font-size:.93em;min-height:2.5em;white-space:nowrap
+}
+.account-panel button[aria-pressed=true] {
+  color:#fff4ce;background:var(--primary);box-shadow:0 1px 3px #240d0026
+}
+.account-panel[data-view=reset] .account-tabs {border:none;padding:0;background:none}
+.account-panel[data-view=reset] .account-tabs button {justify-content:flex-start;min-height:2em}
+.account-panel[data-view=reset] .account-tabs button::before {content:'‹';font-size:1.4em}
+.account-note {color:var(--muted);font-size:.9em;text-align:left;margin-top:.78em;line-height:1.55}
+.account-fields {display:grid;gap:.8em;margin-top:1em;text-align:left}
+.account-panel label {display:block;font-size:.9em;line-height:1.45;font-weight:600;color:var(--ink)}
+.account-fields input {
+  display:block;text-align:left;border:1px solid var(--border);background:#fffef9;
+  border-radius:10px;padding:.65em .75em;margin:.28em 0 0;
+  font-size:16px;min-width:0;font-weight:400;line-height:1.34
+}
+.account-verify>div {display:flex;gap:.45em;align-items:stretch;margin-top:.28em}
+.account-verify input {margin:0}
+.account-verify button {
+  flex:none;min-width:7.4em;font-size:.92em;
+  border-radius:9px;background:var(--accent-bg);border:1px solid #b0854a69
+}
+.account-feedback {
+  color:var(--primary);font-size:.9em;padding:.35em 0;
+  line-height:1.45;min-height:2.4em;text-align:left;overflow-wrap:anywhere
+}
+.account-feedback.error {color:#a12310}
+.account-submit {display:flex;flex-direction:column;align-items:center;gap:.55em}
+.account-submit button:not(.jade) {min-height:2.35em;font-size:.92em}
+.account-panel .jade {min-height:3em}
+.account-card {
+  display:flex;flex-direction:column;align-items:center;gap:.5em;
+  padding:1em .7em;border:1px solid var(--border);border-radius:12px;
+  background:#fffdf6a8;overflow-wrap:anywhere
+}
+.account-card strong {color:var(--primary);font-size:1.35em}
+.account-card span {max-width:100%}
+.account-uid {font-size:.9em;color:var(--muted)}
+.account-message {margin:1em 0 1.6em;line-height:1.8;color:var(--ink)}
+
+#modal[open]:has(.account-history) {width:min(95vw,630px)}
+.account-history {
+  display:flex;flex-direction:column;overflow:hidden;padding:.9em clamp(12px,3vw,24px) .75em;
+  font-variant-numeric:tabular-nums
+}
+.history-stats {
+  display:grid;grid-template-columns:repeat(4,1fr);gap:0;flex:none;
+  margin:1em 0;padding:.2em 0;color:var(--muted);font-size:.87em
+}
+.history-stats:empty {display:none}
+.history-stats div+div {border-left:1px solid var(--border)}
+.history-stats b {display:block;font-size:1.48em;line-height:1.2;color:var(--primary);margin-bottom:.15em}
+.history-list {
+  min-height:5em;overflow:auto;text-align:left;border-top:1px solid var(--border);
+  scrollbar-width:thin;overscroll-behavior:contain
+}
+.history-list>p {color:var(--muted);font-size:.94em;padding:1.45em .8em;text-align:center}
+.history-item {border-bottom:1px solid #cbaa6d70}
+.history-item summary {
+  list-style:none;display:flex;gap:.65em;align-items:center;color:var(--ink);
+  padding:.84em .45em;cursor:pointer;font-size:.95em
+}
+.history-item summary::-webkit-details-marker {display:none}
+.history-item summary>span {margin-right:auto}
+.history-item summary em {
+  display:inline-block;font-style:normal;font-size:.83em;color:var(--primary);
+  background:var(--accent-bg);padding:.21em .54em;border-radius:.5em;margin-left:.65em
+}
+.history-item summary small {white-space:nowrap;font-size:.9em}
+.history-item time {display:block;margin-top:.34em;color:var(--muted);font-size:.88em}
+.history-item .history-score {min-width:2.7em;text-align:right;font-size:1.2em}
+.history-score.gain {color:#006449}
+.history-score.loss {color:#ad331c}
+.history-item summary svg {color:var(--primary);width:1em;height:1em}
+.history-item[open] summary svg {transform:rotate(90deg)}
+.history-detail {border-radius:10px;padding:.55em .8em;margin-bottom:.85em;background:#fffef7c9;border:1px solid #d9b881}
+.history-detail p {font-size:.88em;color:var(--muted);padding-bottom:.44em}
+.history-player {
+  display:grid;align-items:center;grid-template-columns:auto 1fr 1.35fr auto;gap:.5em;
+  border-top:1px dashed #d2af70a3;padding:.72em 0;font-size:.92em;overflow-wrap:anywhere
+}
+.history-player i {
+  border-radius:50%;background:#f7e5bd;display:grid;place-items:center;
+  width:1.95em;aspect-ratio:1;font:bold 1em/1 var(--serif)
+}
+.history-player small {color:var(--muted);font-weight:400;font-size:.85em;margin-left:.4em;white-space:nowrap}
+.history-player.mine i {background:var(--primary);color:#fff6d8}
+.history-player span {font-size:.92em}
+.history-foot,.history-foot nav {display:flex;align-items:center;gap:.9em}
+.history-foot {justify-content:space-between;flex:none;padding-top:.4em;font-size:.94em}
+.history-foot small {color:var(--muted);font-size:.87em}
+.history-foot span {white-space:nowrap}
+.history-foot button:disabled {opacity:.48}
+@media(max-width:470px) {
+  .history-item summary {gap:.35em;padding-inline:.3em}
+  .history-stats b {font-size:1.28em}
+  .history-player {grid-template-columns:auto 1fr auto;gap:.3em .6em}
+  .history-player span {grid-area:2/2/3/4}
+  .history-player i {grid-row:1/3}
+  .history-foot,.history-foot nav {gap:.55em}
+  .history-filters button {font-size:.89em}
+}
+@media(max-width:355px) {
+  .history-item time {font-size:.81em}
+  .history-item summary {padding-inline:0}
+}
+@media(max-height:670px) and (orientation:portrait) {
+  #modal[open]:has(.account-panel) {max-height:96dvh}
+  #modal:has(.account-panel) h2 {font-size:21px;padding:.35em 1.8em}
+  #modal:has(.account-panel) .close {top:9px;right:9px;width:36px;height:36px}
+  .account-panel {font-size:14px}
+  .account-panel:not(.account-history) {padding:1em 1.1em}
+  .account-note {margin-top:.55em}
+  .account-fields {gap:.55em;margin-top:.65em}
+  .account-fields input {padding:.46em .65em}
+  .account-feedback {min-height:2.1em}
+  .account-panel .jade {min-height:2.75em}
+}
+@media(max-height:540px) and (orientation:landscape) {
+  #modal[open]:has(.account-panel) {width:min(94vw,580px);max-height:96dvh}
+  #modal:has(.account-panel) h2 {font-size:21px;padding:.29em 2em}
+  #modal:has(.account-panel) h2 .game-logo {width:1.58em}
+  #modal:has(.account-panel) .close {top:6px;right:9px;width:34px;height:34px}
+  .account-panel {padding:.65em 1.35em .8em;font-size:14px}
+  .account-note {margin-top:.35em}
+  .account-tabs button,.history-filters button {min-height:2.18em}
+  .account-fields {grid-template-columns:repeat(2,minmax(0,1fr));gap:.45em 1em;margin-top:.4em}
+  .account-fields input {padding:.42em .55em;margin-top:.12em}
+  .account-verify input {margin:0}
+  .account-verify>div {margin-top:.12em}
+  .account-verify button {min-height:2.4em}
+  .account-submit {flex-direction:row;justify-content:center;gap:1.2em}
+  .account-submit .jade {width:52%;min-height:2.55em}
+  .account-feedback {padding:.2em 0;min-height:1.9em}
+  .account-history {padding:.6em 1em .45em}
+  .history-stats {margin:.65em 0;padding:0}
+  .history-stats b {font-size:1.23em}
+  .history-item summary {padding:.52em .4em}
+  .history-player {padding:.37em 0}
+  .history-foot {padding-top:.1em}
+}
+@media(max-height:342px) and (orientation:landscape) {
+  #modal:has(.account-panel) h2 {font-size:19px;padding-block:.23em}
+  #modal:has(.account-panel) .close {top:3px}
+  .account-fields input {padding-block:.29em}
+  .account-verify button {min-height:2.3em}
+  .account-fields {gap:.35em 1em;margin-top:.35em}
+  .account-feedback {min-height:1.75em}
+}

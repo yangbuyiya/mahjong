@@ -36,6 +36,23 @@ GAME_RELEASE=$(
   } | sha256sum | cut -c1-20
 )
 export GAME_RELEASE
+env_file=${MAHJONG_ACCOUNT_ENV:-/etc/mahjong/account.env}
+# Pass only the game settings. Never source secrets as shell commands, interpolate
+# a password through Compose or inject mail settings into the gateway.
+unset GAME_ORIGIN SMTP_ENABLED SMTP_HOST SMTP_PORT SMTP_USER SMTP_FROM SMTP_PASSWORD SMTP_SSL
+if [[ -n ${MAHJONG_ACCOUNT_ENV:-} || -e $env_file ]]; then
+  [[ $env_file == /* && -f $env_file && -r $env_file ]] ||
+    fail '请为 MAHJONG_ACCOUNT_ENV 指定服务器上可读的绝对文件路径'
+  while IFS= read -r line || [[ -n $line ]]; do
+    line=${line%$'\r'}
+    case "$line" in
+      ''|'#'*|SMTP_TO=*|MAHJONG_DATA_DIR=*) continue ;;
+      GAME_ORIGIN=*|SMTP_ENABLED=*|SMTP_HOST=*|SMTP_PORT=*|SMTP_USER=*|SMTP_FROM=*|SMTP_PASSWORD=*|SMTP_SSL=*)
+        export "$line" ;;
+      *) fail '账号配置文件有未知项目，请按 deploy/account.env.example 填写' ;;
+    esac
+  done < "$env_file"
+fi
 compose() {
   docker compose --project-name sichuan-mahjong --env-file /dev/null -f deploy/compose.yaml "$@"
 }

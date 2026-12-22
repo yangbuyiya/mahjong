@@ -19,6 +19,27 @@ header button{pointer-events:auto}
 #net:before{content:'';display:inline-block;background:#ce8c4d;width:.58em;height:.58em;border-radius:50%}
 #net.online:before{background:#2aa464;box-shadow:0 0 3px #31c498}
 .profile svg{width:1em;opacity:.72;margin-left:.35em}
+.lobby-personal{display:none}
+body[data-screen=lobby] .lobby-personal{
+  display:flex;align-items:center;flex:none;margin-left:.8em;font-size:clamp(14px,1.08vw,20px);
+  border-radius:3em;border:1px solid #c89c54;background:linear-gradient(145deg,#fffef4,#ffefce);
+  box-shadow:inset 0 0 0 2px #fffbeb,0 2px 0 #ad814e,0 3px 12px #34290e24
+}
+.lobby-personal::before{content:"";height:1.12em;border-left:1px solid #b9844480;order:1}
+.lobby-personal button{height:2.8em;padding:0 1em;gap:.34em;border-radius:2em;white-space:nowrap}
+.lobby-personal button+button{order:2}
+.lobby-personal svg{color:var(--jade)}
+@media(max-width:700px){
+  body[data-screen=lobby] .lobby-personal{font-size:13px;margin-left:.5em}
+  .lobby-personal button{padding:0 .7em}
+}
+@media(max-width:595px) and (orientation:landscape){
+  .lobby-personal svg{display:none}
+  body[data-screen=lobby] .profile strong{max-width:5em}
+}
+@media(max-aspect-ratio:1.05),(max-width:525px){
+  body[data-screen=lobby] .lobby-personal{position:absolute;left:0;top:calc(100% + 8px);margin-left:0}
+}
 .face{display:grid;place-items:center;border-radius:50%;width:3.15em;aspect-ratio:1;border:2px solid #e2bd79;background-color:#f3e6ca}
 .game-logo{background:url(art/logo.webp) center/contain no-repeat;border:0;border-radius:0}
 .profile .game-logo{transform:scale(1.22);transform-origin:80% center;filter:drop-shadow(0 2px 2px #5f31062e)}

@@ -127,6 +127,11 @@ body[data-skin=spring] #net.online:before {width:max(6px,calc(13 * var(--u)));he
 body[data-skin=spring] #net.online:after {content:"在线";font-size:max(10px,calc(21 * var(--u)))}
 body[data-skin=spring] .profile svg {width:.84em;margin:0;opacity:1}
 body[data-skin=spring] .profile .game-logo {flex:none;width:2.86em}
+body[data-skin=spring][data-screen=lobby] .lobby-personal {
+  color:#911f10;border-color:#db9235;background:linear-gradient(150deg,#fffef2,#ffe3b8);
+  box-shadow:inset 0 0 0 2px #fff8e2,0 2px 0 #a85a20,0 3px 12px #5b1c0a38
+}
+body[data-skin=spring] .lobby-personal svg {color:#a52c16}
 body[data-skin=spring] #waiting {position:relative;background:#34090755}
 body[data-skin=spring] :is(.panel,dialog) .jade {--rim:#630d07;background:linear-gradient(165deg,#cd3519,#8a0d09);color:#fff4c4}
 body[data-skin=spring] .variant .face {

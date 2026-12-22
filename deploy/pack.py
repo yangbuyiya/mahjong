@@ -100,13 +100,20 @@ def game_layer(stage, offline):
     sources += [(stage, name) for name in ("package.json", "package-lock.json", "node_modules")]
     buf = io.BytesIO()
     with tarfile.open(fileobj=buf, mode="w") as archive:
+        # Match Dockerfile. Docker copies this private, node-owned child into a new /data volume.
+        account = tarfile.TarInfo("data/account")
+        account.type = tarfile.DIRTYPE
+        account.mode = 0o700
+        account.uid = account.gid = 1000
+        archive.addfile(account)
         for root, name in sources:
             src = root / name
             files = sorted(src.rglob("*")) if src.is_dir() else [src]
             for path in files:
                 if path.is_symlink() or path.suffix.lower() in {".node", ".exe", ".dll", ".so", ".dylib"}:
                     raise ValueError(f"离线打包不支持链接或原生依赖 {path}")
-                if path.is_dir() or path.name.startswith((".env", ".local-config")):
+                if (path.is_dir() or path.name.startswith((".env", ".local-config")) or
+                        path.name.lower().endswith(".env") or ".sqlite" in path.name.lower()):
                     continue
                 add(archive, "app/" + path.relative_to(root).as_posix(), path.read_bytes(), uid=1000)
     return buf.getvalue()
@@ -123,7 +130,8 @@ def build_image(dest, arch, tag, app, offline):
     stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     cfg["created"] = stamp
     runtime = cfg["config"]
-    runtime["Env"] += ["NODE_ENV=production", "HOST=0.0.0.0", "PORT=3000"]
+    runtime["Env"] += ["NODE_ENV=production", "HOST=0.0.0.0", "PORT=3000",
+                       "MAHJONG_DATA_DIR=/data/account"]
     runtime.update(User="node", WorkingDir="/app", ExposedPorts={"3000/tcp": {}},
                    Cmd=["node", "server/index.js"])
     cfg["history"].append({"created": stamp, "created_by": "COPY game and production dependencies /app/"})

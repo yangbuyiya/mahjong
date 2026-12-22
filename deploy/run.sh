@@ -15,7 +15,7 @@ for arg in "$@"; do
       tag=$arg ;;
   esac
 done
-tag=${tag:-${IMAGE_TAG:-1.3.0}}
+tag=${tag:-${IMAGE_TAG:-1.9.0}}
 image=${IMAGE_NAME:-mahjong}:$tag
 if (( !local_image )); then
   image=${ALIYUN_REGISTRY:-registry.cn-hangzhou.aliyuncs.com}/${NAMESPACE:-yby6}/$image
@@ -23,6 +23,28 @@ fi
 [[ $image =~ ^[a-zA-Z0-9][a-zA-Z0-9_./:-]*$ ]] || { echo '镜像地址无效' >&2; exit 2; }
 
 echo "镜像 $image，容器 mahjong，端口 127.0.0.1:13000 -> 3000"
+volume=${MAHJONG_DATA_VOLUME:-mahjong-data}
+[[ $volume =~ ^[a-zA-Z0-9][a-zA-Z0-9_.-]+$ ]] || { echo '数据卷名称无效' >&2; exit 2; }
+echo "持久卷 $volume -> /data"
+env_file=${MAHJONG_ACCOUNT_ENV:-/etc/mahjong/account.env}
+options=()
+if [[ -n ${MAHJONG_ACCOUNT_ENV:-} || -e $env_file ]]; then
+  [[ $env_file == /* && -f $env_file && -r $env_file ]] || {
+    echo '请为 MAHJONG_ACCOUNT_ENV 指定服务器上可读的绝对文件路径' >&2; exit 2;
+  }
+  # Reject unrelated process settings and malformed lines without echoing them.
+  while IFS= read -r line || [[ -n $line ]]; do
+    line=${line%$'\r'}
+    case "$line" in
+      ''|'#'*|GAME_ORIGIN=*|MAHJONG_DATA_DIR=*|SMTP_ENABLED=*|SMTP_HOST=*|SMTP_PORT=*|SMTP_USER=*|SMTP_FROM=*|SMTP_PASSWORD=*|SMTP_SSL=*|SMTP_TO=*) ;;
+      *) echo '账号配置文件有未知项目，请按 deploy/account.env.example 填写' >&2; exit 2 ;;
+    esac
+  done < "$env_file"
+  options+=(--env-file "$env_file")
+  echo '已指定服务器账号配置文件。'
+else
+  echo '未指定账号配置文件，使用游客模式。'
+fi
 if (( dry )); then
   if (( local_image )); then echo '仅检查本地镜像'; else echo "docker pull $image"; fi
   echo '预览结束，未执行 Docker 操作。'
@@ -39,6 +61,8 @@ if [[ -n $old && $owner != run.sh ]]; then
 fi
 if (( !local_image )); then docker pull "$image"; fi
 new=$(docker create --pull=never --name mahjong.next --label com.yby6.mahjong.owner=run.sh \
+  --mount "type=volume,src=$volume,dst=/data" "${options[@]}" \
+  -e NODE_ENV=production -e MAHJONG_DATA_DIR=/data/account \
   --restart unless-stopped -p 127.0.0.1:13000:3000 "$image")
 
 renamed=0

@@ -40,6 +40,31 @@ export function dialog(title, body, formAction='') {
   el.showModal()
   el.querySelector('input:not([type=range])')?.select()
 }
+// Keep optional dialogs off the lobby request path. A failed module fetch needs a fresh URL.
+export function lazyPanel(path) {
+  let pending, attempt = 0
+  return () => {
+    if (pending) return pending
+    const link = document.createElement('link')
+    link.rel = 'stylesheet'
+    link.href = path+'.css'
+    const styles = new Promise((resolve, reject) => {
+      link.onload = resolve
+      link.onerror = reject
+      document.head.append(link)
+    })
+    const retry = attempt ? '?retry='+attempt : ''
+    pending = Promise.all([import(path+'.js'+retry), styles]).then(([panel]) => panel)
+      .catch(error => {
+        link.remove()
+        pending = null
+        attempt++
+        throw error
+      })
+    return pending
+  }
+}
+
 let ac
 let sound = localStorage.getItem('sound') !== 'off'
 export function audioButton(toggle = false) {

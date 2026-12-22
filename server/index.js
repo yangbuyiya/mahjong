@@ -9,6 +9,8 @@ import { promisify } from 'node:util'
 import { gzip } from 'node:zlib'
 import { WebSocketServer } from 'ws'
 import { Rooms } from './rooms.js'
+import { openAccounts } from './account/index.js'
+import { accountConfig } from './account/mail.js'
 
 const vendor = new Map([
   ['/vendor/three.module.js', 'three/build/three.module.js'],
@@ -149,10 +151,18 @@ function sameSite({ origin, host }) {
   }
 }
 
-export function createServer({ timings } = {}) {
-  const server = httpServer(http)
+export function createServer({ timings, accounts:config } = {}) {
   const hub = new WebSocketServer({ noServer: true, maxPayload: 4096 })
-  const rooms = new Rooms(timings)
+  const accounts = config && openAccounts(config, key => {
+    for (const ws of hub.clients) if (ws.accountKey===key) ws.close(4003,'session expired')
+  })
+  const server = httpServer((req,res) => {
+    if (!req.url.startsWith('/api/account/')) return http(req,res)
+    if (accounts) return accounts.handle(req,res)
+    res.writeHead(503, {'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'})
+      .end('{"error":"此服务器未启用账号功能"}')
+  })
+  const rooms = new Rooms(timings,accounts)
   server.on('upgrade', (req, socket, head) => {
     socket.on('error', () => socket.destroy())
     if (req.url !== '/ws' || !sameSite(req.headers)) {
@@ -164,16 +174,20 @@ export function createServer({ timings } = {}) {
         /^(::ffff:)?127\.0\.0\.1$|^::1$/.test(socket.remoteAddress)) {
       lanUrl = lanAddresses(socket.localPort)[0]
     }
+    const enabled = !!accounts?.auth.canUse(req)
+    const session = enabled ? accounts.auth.session(req) : null
     hub.handleUpgrade(req, socket, head, ws => {
       ws.alive = true
+      ws.accountKey = session?.key
       ws.on('pong', () => { ws.alive = true })
-      rooms.attach(ws, lanUrl)
+      rooms.attach(ws, lanUrl, enabled, session?.user)
     })
   })
 
   const heartbeat = setInterval(() => {
     for (const ws of hub.clients) {
-      if (!ws.alive) ws.terminate()
+      if (ws.accountKey && !accounts.auth.valid(ws.accountKey)) ws.close(4003,'session expired')
+      else if (!ws.alive) ws.terminate()
       else {
         ws.alive = false
         ws.ping()
@@ -184,13 +198,14 @@ export function createServer({ timings } = {}) {
     clearInterval(heartbeat)
     rooms.dispose()
     hub.close()
+    accounts?.close()
   })
   return server
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const host = process.env.HOST || '0.0.0.0'
-  const server = createServer()
+  const server = createServer({accounts:accountConfig()})
   server.listen(Number(process.env.PORT || 3000), host, () => {
     const { port } = server.address()
     console.log('四川麻将', 'http://' + (host === '0.0.0.0' ? 'localhost' : host) + ':' + port)
