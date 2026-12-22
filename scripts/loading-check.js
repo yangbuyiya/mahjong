@@ -56,7 +56,7 @@ async function open(variant = 'sichuan') {
   assert.deepEqual(files.filter(f => /\.(png|webp)$/.test(f)).sort(), [...regionArt, '/art/logo.webp'].sort())
   assert.ok(await page.isVisible('.profile .game-logo'))
   assert.ok(!files.some(f => f.startsWith('/vendor/')))
-  const effects = () => files.filter(f => f.startsWith('/win/effects/'))
+  const effects = () => files.filter(f => f.startsWith('/win/effects/') || f==='/meld/lettering.js')
   assert.deepEqual(effects(), [], '大厅提前加载了胡牌特效')
   assert.ok(await page.evaluate(() => document.querySelector('h1 img').naturalWidth > 0))
   if (process.argv.includes('--screenshots')) await page.screenshot({path:'.tmp/loading-' + variant + '.png'})
@@ -160,6 +160,7 @@ async function waiting() {
     await p.waitForLoadState('networkidle')
   }
   assert.ok(effects().includes('/win/effects/index.js'), '3D 模式入桌后未加载特效模块')
+  assert.ok(effects().includes('/meld/lettering.js'), '入桌后未加载吃碰杠书法字')
   assert.deepEqual(guest.effects(), [], '简洁模式不应加载特效模块')
   assert.deepEqual((await guest.log()).requests,[])
   const history=await log()

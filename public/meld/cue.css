@@ -1,0 +1,82 @@
+/* A short, seat-relative cue. Keep the dial, controls and players interactive. */
+#meld-cue {
+  --tone:#12bb92;--ink:#053c33;--time:500ms;
+  position:absolute;left:50%;top:40%;transform:translate(-50%,-50%);
+  pointer-events:none;user-select:none;display:grid;place-items:center;
+  font-size:min(13.6dvh,16vw,148px);isolation:isolate;white-space:nowrap
+}
+[data-region=hunan] #meld-cue {--tone:#b974f3;--ink:#491b50}
+[data-skin=spring] #meld-cue {--tone:#ff6920;--ink:#790f09}
+#meld-cue[data-side="0"] {top:55%}
+#meld-cue[data-side="1"] {left:70%}
+#meld-cue[data-side="2"] {top:24%}
+#meld-cue[data-side="3"] {left:30%}
+#meld-cue .meld-caption {
+  position:relative;padding:.2em .75em;border-radius:2em;
+  color:#fff2b9;background:var(--ink);border:1px solid #ffda87;
+  box-shadow:0 .12em .36em #20130488;
+  font:bold max(12px,.22em)/1.15 var(--serif);letter-spacing:.06em
+}
+.meld-caption .meld-label {margin-left:.4em;color:#fff}
+.meld-mark {display:none}
+#meld-cue.animated .meld-caption {
+  margin-top:-.34em;font-size:clamp(10px,.176em,22px);
+  animation:meld-caption var(--time) ease-out both
+}
+.animated .meld-label {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.animated .meld-mark {
+  width:1.12em;height:1em;display:grid;place-items:center;position:relative;
+  color:#ffdf72;font-weight:900;line-height:1;font-family:KaiTi,"Kaiti SC",var(--serif);
+  animation:meld-strike var(--time) linear both
+}
+.meld-mark b {
+  position:absolute;right:-.35em;top:.2em;transform:rotate(9deg);color:#fff3ca;
+  background:linear-gradient(145deg,#ff6032,#a40a05 68%);border:1px solid #ffde83;
+  outline:1px solid #701e0e;box-shadow:0 .1em .25em #3005;
+  font:900 max(12px,.26em)/1.2 var(--serif);padding:0 .1em;border-radius:.22em
+}
+.meld-mark:before,.meld-mark:after {
+  content:"";position:absolute;z-index:-1;inset:-.26em -.36em;border-radius:50%
+}
+.meld-mark:before {
+  background:radial-gradient(ellipse,#ffec92 0%,var(--tone) 29%,#07121899 48%,transparent 71%);
+  opacity:.85
+}
+.meld-mark:after {
+  inset:-.045em -.15em .04em;
+  border:solid transparent;border-width:.036em .012em .025em;
+  border-top-color:#fff5b6;border-bottom-color:#ffba36;
+  filter:drop-shadow(0 0 .033em #ffac12);
+  animation:meld-orbit var(--time) ease-out both
+}
+@keyframes meld-strike {
+  0% {transform:scale(1.48) rotate(-15deg);opacity:0}
+  16% {transform:scale(.89) rotate(2deg);opacity:1}
+  27% {transform:scale(1.08) rotate(-4deg)}
+  42%,75% {transform:scale(1) rotate(-2deg);opacity:1}
+  100% {transform:translateY(-.12em) scale(.94);opacity:0}
+}
+@keyframes meld-orbit {
+  0%,8% {opacity:0;transform:rotate(-140deg) scale(.56)}
+  24% {opacity:1}
+  70% {opacity:.82}
+  100% {opacity:0;transform:rotate(48deg) scale(1.21)}
+}
+@keyframes meld-caption {
+  0%,100% {opacity:0}
+  12%,82% {opacity:1}
+}
+@media (max-aspect-ratio:1.1) {
+  #meld-cue[data-side="0"] {top:53%}
+  #meld-cue[data-side="1"] {left:78%}
+  #meld-cue[data-side="3"] {left:22%}
+}
+@media (max-height:560px) and (orientation:landscape) {
+  #meld-cue {font-size:min(12.8dvh,12vw);top:39%}
+  #meld-cue[data-side="0"] {top:54%}
+}
+@media (min-aspect-ratio:1.1) {
+  /* The spring dial and button row are taller than their classic counterparts. */
+  [data-skin=spring] #meld-cue[data-side="0"] {top:53%;font-size:min(11dvh,142px)}
+  [data-skin=spring] #meld-cue[data-side="2"] {top:21%;font-size:min(11dvh,142px)}
+}

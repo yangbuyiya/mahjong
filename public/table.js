@@ -2,12 +2,13 @@ import { $, esc, icon, dialog, play, toast } from './ui.js'
 import { suit, tileName, picture } from './tiles.js'
 import { createBoard } from './board.js'
 import { createWinDisplay } from './win/controller.js'
+import { createMeldCue } from './meld/controller.js'
 import { variants } from './themes.js'
 
 const winds='东南西北', suits='万筒条'
 const pts=n=>n>0?'+'+n:n
 const modes={practice:'人机练习',match:'全球匹配',private:'好友房'}
-let state, board, winDisplay, chosen=[], deadline=0
+let state, board, winDisplay, meldCue, chosen=[], deadline=0
 function seats(){
   const {game:g,seat,players}=state
   $('#seats').innerHTML=players.map((p,i)=>{
@@ -128,6 +129,7 @@ export function updateTable(s,initialSnapshot) {
   if(!state) {
     board=createBoard($('#board'),s.variant!=='sichuan')
     winDisplay=createWinDisplay(board,$('#table'))
+    meldCue=createMeldCue(board,$('#meld-cue'))
     if(g.phase!=='win')play([392,494,587,784],.25)
   } else if (s.id!==state.id){
     if(g.phase==='over')play([659,784,988,1319],.36)
@@ -135,6 +137,7 @@ export function updateTable(s,initialSnapshot) {
     else if(g.phase!=='win'&&g.last)play([330],.09)
   }
   const resumed=initialSnapshot || !state
+  const previous=state?.game
   state=s
   deadline=s.deadline==null?0:Date.now()+s.deadline-s.now
   const auto=s.players[s.seat].trustee
@@ -145,8 +148,10 @@ export function updateTable(s,initialSnapshot) {
   trustee.title=auto?'取消托管，自己出牌':'由电脑自动打牌，随时可以接管'
   $('#match-label').innerHTML=`${s.mode==='private'?s.code:modes[s.mode]}<span class="mode-detail"> · ${variants[s.variant].label}${s.round>1?' · 第'+s.round+'局':''}</span>`
   seats()
+  if(advanced || resumed)meldCue.clear()
   if(advanced){
     board.show(s)
+    if(!resumed)meldCue.show(previous,s)
     if(g.phase==='win'){
       for(const id of ['center','recent','controls']) $('#'+id).replaceChildren()
     } else {
@@ -161,8 +166,13 @@ export function updateTable(s,initialSnapshot) {
   if(g.phase!=='win')controls()
   if(g.phase==='over')result()
 }
-export function suspendTable(){winDisplay?.suspend()}
+export function suspendTable(){
+  meldCue?.clear()
+  winDisplay?.suspend()
+}
 export function clearTable(){
+  meldCue?.destroy()
+  meldCue=null
   winDisplay?.destroy()
   winDisplay=null
   board?.destroy()

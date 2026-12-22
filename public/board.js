@@ -34,6 +34,7 @@ function layout(s, w, h, art) {
     for(const meld of p.melds) {
       for(let i=0;i<(['peng','chi'].includes(meld.type)?3:4);i++){
         put(pos+.37,edge,'up',meld.tile+(meld.type==='chi'?i:0),.735)
+        pieces.at(-1).meld=meld
         pos+=.75
       }
       pos+=.18
@@ -184,6 +185,7 @@ function webgl(canvas,hunan,T,RoundedBoxGeometry) {
     group.add(piece)
     return box
   }
+  const meldMeshes=new Map()
   let timer,prev,sizeKey,drop,effect
   function stopEffect(){
     if(!effect)return
@@ -209,7 +211,7 @@ function webgl(canvas,hunan,T,RoundedBoxGeometry) {
       stopEffect()
       cancelAnimationFrame(timer)
       drop=null
-      effect=create({ T,camera,canvas,hunan,RoundedBoxGeometry,...options })
+      effect=create({ T,camera,canvas,hunan,RoundedBoxGeometry,meldMeshes,...options })
       effect.resize()
       frame()
       return !!effect
@@ -228,9 +230,14 @@ function webgl(canvas,hunan,T,RoundedBoxGeometry) {
         camera.updateProjectionMatrix()
       }
       group.clear()
+      meldMeshes.clear()
       let anim,key
       for(const piece of pieces){
         const mesh=makePiece(piece)
+        if(piece.meld){
+          if(!meldMeshes.has(piece.meld))meldMeshes.set(piece.meld,[])
+          meldMeshes.get(piece.meld).push(mesh)
+        }
         if(piece.active) {
           key=[piece.x,piece.z,piece.tile].join(',')
           if(key!==prev && !matchMedia('(prefers-reduced-motion: reduce)').matches) anim=mesh
@@ -300,7 +307,7 @@ export function createBoard(root,hunan) {
       try { return renderer?.startEffect?.(create,options) }
       catch(error) {
         renderer?.stopEffect?.()
-        console.warn('胡牌特效不可用，使用简洁显示',error)
+        console.warn('牌桌特效不可用，使用简洁显示',error)
         return false
       }
     },
