@@ -15,6 +15,8 @@
 }
 .host-name::before {content:"房主"}
 #results [data-do=waitFriends] {color:var(--jade);font-weight:700}
+#results h2 {display:flex;justify-content:center;align-items:center;gap:.35em}
+#results .game-logo {width:1.3em;aspect-ratio:1}
 #results .social-results {width:min(92vw,455px);padding:26px}
 #results .social-results h2 {margin-bottom:8px}
 #results .social-results p {font-size:14px}

@@ -86,7 +86,7 @@ function result(){
   const playerStatus=p=>p.filler?'电脑':p.bot?'已离桌':!p.online?'离线':p.nextReady?'已准备':'未准备'
   const ranks=players.map((p,i)=>({...p,i,...g.players[i]})).sort((a,b)=>b.score-a.score)
   $('#results').innerHTML=`<div class="panel ${practice?'':'social-results'}">
-    <h2>${practice?'本局':'第 '+round+' 局'}结算</h2>
+    <h2><span class="game-logo" aria-hidden="true"></span>${practice?'本局':'第 '+round+' 局'}结算</h2>
     <p>${mode==='private'?code+' · ':''}${variants[state.variant].label} · ${esc(g.reason||'牌局结束')}</p>
     ${g.birds?.length?`<p class="birds">${state.variant==='changsha'?'扎鸟':'抓鸟'} · ${g.birds.map(tileName).join('、')}</p>`:''}
     ${ranks.map(p=>`<div class="rank ${p.i===seat?'me':''}"><span>${winds[p.i]}</span>

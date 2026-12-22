@@ -51,8 +51,10 @@ async function open(variant = 'sichuan') {
   await page.goto('http://127.0.0.1:' + server.address().port)
   await page.waitForSelector('#net.online')
   await page.waitForLoadState('networkidle')
-  assert.deepEqual(files.filter(f => /\.(png|webp)$/.test(f)).sort(), variant==='sichuan' ?
-    ['/art/mountain.webp','/art/title.webp'] : ['/art/hunan-title.webp','/art/hunan.webp'])
+  const regionArt = variant==='sichuan' ?
+    ['/art/mountain.webp','/art/title.webp'] : ['/art/hunan-title.webp','/art/hunan.webp']
+  assert.deepEqual(files.filter(f => /\.(png|webp)$/.test(f)).sort(), [...regionArt, '/art/logo.webp'].sort())
+  assert.ok(await page.isVisible('.profile .game-logo'))
   assert.ok(!files.some(f => f.startsWith('/vendor/')))
   assert.ok(await page.evaluate(() => document.querySelector('h1 img').naturalWidth > 0))
   if (process.argv.includes('--screenshots')) await page.screenshot({path:'.tmp/loading-' + variant + '.png'})
@@ -68,6 +70,11 @@ async function open(variant = 'sichuan') {
 
 async function lobby() {
   const {page,tap,log} = await open('changsha')
+  await page.locator('link[rel=icon]').evaluate(async link => {
+    const icon = new Image()
+    icon.src = link.href
+    await icon.decode()
+  })
   await tap('voice')
   await tap('voice')
   for (const name of ['rules','name']) {
@@ -103,6 +110,10 @@ async function waiting() {
   assert.deepEqual((await log()).aborted,['calls.mp3','calls.mp3'])
   await tap('create')
   await page.waitForSelector('#digits')
+  assert.ok(await page.locator('#waiting').evaluate(room =>
+    room.querySelector('.game-logo .host-badge').getBoundingClientRect().top >=
+    room.querySelector('h2').getBoundingClientRect().bottom
+  ), '横屏房主标记遮挡了标题')
   await tap('settings')
   await page.tap('[data-voice=male]')
   await page.waitForFunction(() => log.decoded.length===1)

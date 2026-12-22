@@ -105,7 +105,7 @@ function waiting(s) {
     const player=s.players?.[i]
     const occupied=queue ? i<s.count : !!player
     const me=queue ? i===0 : i===s.seat
-    return `<div class="slot"><span class="face ${me?'panda':occupied?'seated':''}">${me?'':occupied?icon('player'):'+'}
+    return `<div class="slot"><span class="face ${me?'game-logo':occupied?'seated':''}">${me?'':occupied?icon('player'):'+'}
       ${s.hostSeat===i?'<span class="host-badge">房主</span>':''}</span>
       <strong>${me?'我':player?esc(player.name):occupied?'牌友':'等待中'}</strong>
       ${player && !player.online?'<small>离线</small>':''}</div>`

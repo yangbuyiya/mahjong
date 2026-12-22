@@ -126,15 +126,13 @@ body[data-skin=spring] #net.online {font-size:0;max-width:none;gap:4px}
 body[data-skin=spring] #net.online:before {width:max(6px,calc(13 * var(--u)));height:max(6px,calc(13 * var(--u)))}
 body[data-skin=spring] #net.online:after {content:"在线";font-size:max(10px,calc(21 * var(--u)))}
 body[data-skin=spring] .profile svg {width:.84em;margin:0;opacity:1}
-body[data-skin=spring][data-region] :is(.profile,.slots) .face.panda:not(.variant .face) {
-  flex:none;width:2.86em;border:0;background:var(--art) 3.22% 3.74% / 2364% auto
-}
+body[data-skin=spring] .profile .game-logo {flex:none;width:2.86em}
 body[data-skin=spring] #waiting {position:relative;background:#34090755}
 body[data-skin=spring] :is(.panel,dialog) .jade {--rim:#630d07;background:linear-gradient(165deg,#cd3519,#8a0d09);color:#fff4c4}
-body[data-skin=spring] .variant[data-variant] .face.panda {
+body[data-skin=spring] .variant .face {
   background:url(./panda.webp) center / cover
 }
-body[data-skin=spring] .variant[data-variant]:not([data-variant=sichuan]) .face.panda {
+body[data-skin=spring] .variant:not([data-variant=sichuan]) .face {
   background-image:url(./fox.webp)
 }
 @media(max-aspect-ratio: 1.61) {

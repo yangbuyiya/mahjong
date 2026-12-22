@@ -24,7 +24,7 @@ export function choose(value) {
 export function selector(room) {
   dialog('切换玩法',Object.entries(variants).map(([id,v])=>
     `<button type="button" class="variant" data-do="${room?'pickVariant':'select'}" data-variant="${id}" aria-pressed="${id===variant}">
-      <span class="face panda"></span>
+      <span class="face"></span>
       <span><strong>${v.region} · ${v.label}</strong><small>${v.hint}</small></span>
       ${id===variant?'<b>✓</b>':icon('next')}
     </button>`).join(''))

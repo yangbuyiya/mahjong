@@ -61,7 +61,7 @@
   #match-info #match-label {display:none}
 }
 /* Avoid starting a classic backdrop while restoring the saved skin. */
-body[data-skin-boot] :is(.landscape,.profile .face.panda) {background-image:none!important}
+body[data-skin-boot] .landscape {background-image:none!important}
 body[data-skin-boot] h1 img {visibility:hidden}
 body[data-skin-boot] h1:before {content:attr(aria-label);position:absolute}
 #modal:has(.sound-settings) h2 {display:flex;justify-content:center;gap:1.5em;padding-right:14px}

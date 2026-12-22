@@ -12,7 +12,8 @@ button[data-do=music][aria-pressed=false]:after{content:'';pointer-events:none;p
 .variant>:last-child{margin-left:auto}
 .variant .face{flex:none}
 .variant b{font-size:20px}
-.variant:not([data-variant=sichuan]) .face,body[data-region=hunan] .face.panda:not(.variant .face){background-image:url(art/hunan.webp);background-position:89% 37%;background-size:450%}
+.variant[data-variant=sichuan] .face{background-image:url(art/mountain.webp);background-size:450%;background-position:88% 36%}
+.variant:not([data-variant=sichuan]) .face{background-image:url(art/hunan.webp);background-position:89% 37%;background-size:450%}
 .sequences{display:grid;gap:1em}
 .birds{color:#994a2f}
 [data-region=hunan]{--ink:#462042;--jade:#7b3e70;--paper:#fff2e8}
