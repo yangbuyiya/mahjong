@@ -7,6 +7,7 @@ import { variants } from './themes.js'
 import { remind } from './guidance/countdown.js'
 import { showWaits } from './guidance/preview.js'
 import { showStatement } from './guidance/statement.js'
+import { agreement, seriesLog, totalFor } from './series/room.js'
 
 const winds='东南西北', suits='万筒条'
 const pts=n=>n>0?'+'+n:n
@@ -83,7 +84,7 @@ function controls(){
   $('#controls').innerHTML=`<span class="hint">${text}</span><div class="actions">${buttons}</div>`
 }
 function result(){
-  const {game:g,mode,seat,players,round,code,hostSeat,waitFriends}=state
+  const {game:g,mode,seat,players,round,code,hostSeat,waitFriends,series}=state
   const practice=mode==='practice', match=mode==='match'
   const ready=players[seat].nextReady
   const missing=players.some(p=>p.bot && !p.filler)
@@ -92,16 +93,22 @@ function result(){
   const count=humans.filter(p=>p.nextReady && p.online).length
   const status=missing ? (match?'牌友已离桌，可重新匹配':'有人离桌，准备后原房补位')
     : waitFriends?'等朋友，准备后电脑腾位'
-    : humans.some(p=>!p.online)?'等待牌友重连':mixed?'下一局保留电脑':'准备下一局'
+    : humans.some(p=>!p.online)?'等待牌友重连':series?.finished?'全员准备后重新计分':mixed?'下一局保留电脑':'准备下一局'
   const playerStatus=p=>p.filler?'电脑':p.bot?'已离桌':!p.online?'离线':p.nextReady?'已准备':'未准备'
   const ranks=players.map((p,i)=>({...p,i,...g.players[i]})).sort((a,b)=>b.score-a.score)
-  $('#results').innerHTML=`<div class="panel ${practice?'':'social-results'}">
-    <h2><span class="game-logo" aria-hidden="true"></span>${practice?'本局':'第 '+round+' 局'}结算</h2>
-    <p>${mode==='private'?code+' · ':''}${variants[state.variant].label} · ${esc(g.reason||'牌局结束')}</p>
-    ${g.birds?.length?`<p class="birds">${state.variant==='changsha'?'扎鸟':'抓鸟'} · ${g.birds.map(tileName).join('、')}</p>`:''}
+  const finishedVariant=g.variant || state.variant
+  $('#results').innerHTML=`<div class="panel ${practice?'':'social-results'} ${series?'series-results':''}">
+    <h2><span class="game-logo" aria-hidden="true"></span>${practice?'本局':'第 '+round+' 局'}结算
+      ${series?`<button data-do="report" aria-haspopup="dialog">${series.finished?'总战报':'本组战报'}${icon('next')}</button>`:''}
+    </h2>
+    <p>${mode==='private'?code+' · ':''}${variants[finishedVariant].label} · ${esc(g.reason||'牌局结束')}
+      ${finishedVariant===state.variant?'':' · 下局'+variants[state.variant].label}</p>
+    ${g.birds?.length?`<p class="birds">${finishedVariant==='changsha'?'扎鸟':'抓鸟'} · ${g.birds.map(tileName).join('、')}</p>`:''}
+    ${series?`<div class="score-head"><span>第 ${series.number} 组 · ${series.index}/${series.length} 局</span><span>本局</span><span>累计</span><span>状态</span></div>`:''}
     ${ranks.map(p=>`<div class="rank ${p.i===seat?'me':''}"><span>${winds[p.i]}</span>
       <strong>${p.i===hostSeat?'<span class="rank-host">房主</span>':''}${esc(p.name)}${p.i===seat?'（我）':''}</strong>
       <span>${p.won?'已胡':'未胡'}</span><b>${pts(p.score)}</b>
+      ${series?`<span class="aggregate">${totalFor(series,p.memberId)}</span>`:''}
       ${practice?'':'<span class="ready-state '+(p.nextReady&&p.online?'confirmed':'')+'">'+playerStatus(p)+'</span>'}
     </div>`).join('')}
     <div class="round-links">
@@ -111,10 +118,11 @@ function result(){
       ${mixed&&!missing&&hostSeat===seat&&!waitFriends?`<button class="minor" data-do="waitFriends" title="准备并在全员准备后腾出电脑座位">${icon('player')}等朋友</button>`:''}
       ${match&&!missing?'<button class="minor" data-do="rematch">重新匹配 '+icon('swap')+'</button>':''}
     </div>
+    ${series?.finished?agreement(state):''}
     ${practice?'':`<div class="next-status" role="status">${status}${match&&missing?'':' · 真人 '+count+' / '+humans.length}</div>`}
     <div class="pair"><button class="ivory" data-do="leave">返回大厅</button>
     ${match&&missing?'<button class="jade" data-do="rematch">重新匹配</button>':
-      `<button class="jade" data-do="again" aria-pressed="${!!ready}">${practice?'再练一局':ready?'取消准备':'下一局'}</button>`}
+      `<button class="jade" data-do="again" aria-pressed="${!!ready}">${practice?'再练一局':ready?'取消准备':series?.finished?'再开一组':'下一局'}</button>`}
     </div></div>`
 }
 export function tick(){
@@ -156,7 +164,9 @@ export function updateTable(s,initialSnapshot) {
   trustee.setAttribute('aria-pressed',String(!!auto))
   trustee.querySelector('span').textContent=auto?'取消托管':'托管'
   trustee.title=auto?'取消托管，自己出牌':'由电脑自动打牌，随时可以接管'
-  $('#match-label').innerHTML=`${s.mode==='private'?s.code:modes[s.mode]}<span class="mode-detail"> · ${variants[s.variant].label}${s.round>1?' · 第'+s.round+'局':''}</span>`
+  const progress=s.series ? `<span class="series-index">${s.series.index}/${s.series.length} 局</span>` : ''
+  $('#match-label').innerHTML=`${s.mode==='private'?s.code:modes[s.mode]}${progress}<span class="mode-detail"> · ${variants[s.variant].label}${!s.series&&s.round>1?' · 第'+s.round+'局':''}</span>`
+  $('#match-info [data-do=log]').title=s.series?'牌局记录与累计分':'牌局记录'
   seats()
   if(advanced || resumed)meldCue.clear()
   if(advanced){
@@ -206,7 +216,7 @@ export function tableClick(target,send) {
   const type=target.dataset.do
   const index=Number(target.dataset.index)
   if(type==='statement' && g.phase==='over' && g.statement)return showStatement(state)
-  if(type==='log')return dialog('牌局记录','<article>'+g.logs.slice().reverse().map(line=>'<p>'+esc(line)+'</p>').join('')+'</article>')
+  if(type==='log')return dialog('牌局记录',seriesLog(state)+'<article>'+g.logs.slice().reverse().map(line=>'<p>'+esc(line)+'</p>').join('')+'</article>')
   if(!o)return
   if(type==='tile'){
     if(o.exchange) {

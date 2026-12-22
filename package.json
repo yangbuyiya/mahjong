@@ -1,6 +1,6 @@
 {
   "name": "sichuan-mahjong",
-  "version": "1.7.0",
+  "version": "1.8.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -14,13 +14,16 @@
     "test:interaction": "node scripts/interaction-check.js",
     "test:round": "node scripts/round-check.js",
     "test:bots": "node scripts/bot-check.js",
-    "test:guidance": "node scripts/guidance-check.js && node scripts/highlight-check.js && node scripts/countdown-check.js"
+    "test:guidance": "node scripts/guidance-check.js && node scripts/highlight-check.js && node scripts/countdown-check.js",
+    "test:series": "node scripts/series-check.js && node scripts/qr-check.js && node scripts/report-check.js"
   },
   "dependencies": {
+    "qrcode-generator": "1.4.4",
     "three": "^0.187.0",
     "ws": "^8.23.4"
   },
   "devDependencies": {
+    "jsqr": "1.4.0",
     "playwright-core": "^1.66.1"
   }
 }

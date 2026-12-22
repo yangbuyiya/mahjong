@@ -11,9 +11,10 @@ import { WebSocketServer } from 'ws'
 import { Rooms } from './rooms.js'
 
 const vendor = new Map([
-  ['/vendor/three.module.js', 'build/three.module.js'],
-  ['/vendor/three.core.js', 'build/three.core.js'],
-  ['/vendor/RoundedBoxGeometry.js', 'examples/jsm/geometries/RoundedBoxGeometry.js'],
+  ['/vendor/three.module.js', 'three/build/three.module.js'],
+  ['/vendor/three.core.js', 'three/build/three.core.js'],
+  ['/vendor/RoundedBoxGeometry.js', 'three/examples/jsm/geometries/RoundedBoxGeometry.js'],
+  ['/vendor/qrcode.js', 'qrcode-generator/qrcode.js'],
 ])
 
 const mime = {
@@ -70,11 +71,11 @@ function gzipBody(file, tag) {
   return body
 }
 
-// Only serve the public tree and the specific Three.js modules consumed by the client.
+// Only serve the public tree and the specific vendor files consumed by the client.
 function staticFile(url) {
   const path = decodeURIComponent(url.split('?')[0])
   if (path === '/') return new URL('../public/index.html', import.meta.url)
-  if (vendor.has(path)) return new URL('../node_modules/three/' + vendor.get(path), import.meta.url)
+  if (vendor.has(path)) return new URL('../node_modules/' + vendor.get(path), import.meta.url)
   if (/^\/(?:[\p{L}\d_-][\p{L}\d_.-]*\/)*[\p{L}\d_-][\p{L}\d_.-]*$/u.test(path) &&
       Object.hasOwn(mime, extname(path))) {
     return new URL('../public' + path, import.meta.url)

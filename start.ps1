@@ -45,6 +45,7 @@ Push-Location -LiteralPath $PSScriptRoot
 try {
     $required = @(
         'node_modules\ws\index.js'
+        'node_modules\qrcode-generator\qrcode.js'
         'node_modules\three\build\three.module.js'
         'node_modules\three\build\three.core.js'
         'node_modules\three\examples\jsm\geometries\RoundedBoxGeometry.js'

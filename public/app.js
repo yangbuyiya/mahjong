@@ -6,6 +6,7 @@ import { hearTable, preloadCalls, resetVoice, toggleVoice } from './voice.js'
 import { soundSettings } from './sound-settings.js'
 import { syncSkin } from './skin.js'
 import { interact, hearInteraction, clearInteractions } from './interactions.js'
+import { agreement, canConfigure, configureSeries, inviteBox, loadQr, loadReport } from './series/room.js'
 
 document.querySelectorAll('[data-icon]').forEach(el => el.outerHTML = icon(el.dataset.icon))
 audioButton()
@@ -114,15 +115,14 @@ function waiting(s) {
       ${player && !player.online?'<small>离线</small>':''}</div>`
   }).join('')
   const invite=(lan||location.origin)+'/?room='+s.code
-  const local=/^(localhost|127\.0\.0\.1|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(new URL(invite).hostname)
-  $('#waiting').innerHTML=`<div class="panel">
+  $('#waiting').innerHTML=`<div class="panel ${queue?'':'friend-panel'}">
     <h2>${queue?'全球匹配':'好友房间'} · ${variants[s.variant].label}</h2>
     <p>${queue?'正在寻找真人牌友':s.round>1?'第 '+s.round+' 局 · 等待新牌友加入原房间':'房间号'}</p>
     <div class="digits" id="digits">${queue?'00:00':s.code}</div>
     <div class="slots">${slots}</div>
     <p>${queue?s.count:s.players.length} / 4 人 · ${queue?'匹配到四人自动开局':s.players.some(p=>!p.online)?'等待牌友重连':
       s.players.length===1?'两人起可邀请电脑':fill?'四人到齐自动开局':'房主可补齐或等满四人'}</p>
-    ${queue?'':`<input class="invite" readonly value="${esc(invite)}" aria-label="邀请链接"><small>${local?'当前地址适用于同一局域网':'将链接发给朋友，打开即可加入'}</small>
+    ${queue?'':`${agreement(s)}${inviteBox(invite)}
       <div class="room-actions">
         <button class="${fill?'ivory':'jade'}" data-do="copy">${icon('copy')}复制邀请链接</button>
         ${fill?`<button class="jade" data-do="fillBots">${icon('bot')}补齐并开局</button>`:''}
@@ -134,6 +134,8 @@ function waiting(s) {
 }
 function render(s,initialSnapshot) {
   const game=s.screen==='game', lobby=s.screen==='lobby'
+  if ($('#modal[open] form[data-action=configureSeries]') && (!canConfigure(s) ||
+      state?.code!==s.code || state?.round!==s.round)) $('#modal').close()
   if(state?.id!==s.id && $('#modal .sequences')) $('#modal').close()
   const changed = s.variant && s.variant!==variant
   if (changed) choose(s.variant)
@@ -174,7 +176,7 @@ const rules=`<article>
   <p>轮到你时点选手牌，再点同一张或“出牌”确认。可碰、杠、胡，不能吃。缺门不能碰杠，有缺不能胡。胡牌优先，可一炮多响、抢补杠。三家胡牌或牌墙摸完并处理完响应后结算。</p>
   <h3>本桌积分</h3>
   <p>平胡 1 分，碰碰胡 2 分，七对 4 分，清一色再乘 4。自摸时其他未胡者每家多付 1 分，点炮由出牌者独付。暗杠每家 2 分，补杠每家 1 分，直杠由出牌者付 2 分。已胡玩家不参与后续支付。</p>
-  <p>本桌不查叫、不查花猪、不退税，过胡不锁。积分只在本局有效。</p>
+  <p>本桌不查叫、不查花猪、不退税，过胡不锁。</p>
   <h3>联机与托管</h3>
   ${onlineRules}
 </article>`
@@ -222,6 +224,26 @@ document.addEventListener('click', async e=>{
       break
     case 'close': $('#modal').close();break
     case 'join': join();break
+    case 'seriesOptions': configureSeries(state);break
+    case 'qr': {
+      const room = state
+      try {
+        const { showQr } = await loadQr()
+        if (state.screen==='room' && state.code===room.code && state.round===room.round && !$('#modal').open) {
+          const invite = $('.invite').value
+          showQr(invite,room.code)
+        }
+      } catch { toast('二维码加载失败，可复制邀请链接或分享房号') }
+      break
+    }
+    case 'report': {
+      const id = state.id
+      try {
+        const { showReport } = await loadReport()
+        if (state.id===id && state.game?.phase==='over' && state.series && !$('#modal').open) showReport(state)
+      } catch { toast('战报暂时无法打开，请重试') }
+      break
+    }
     case 'fillBots':
       if (canFill(state)) dialog('补齐并开局',`
         <p id="fill-summary" aria-live="polite">${fillSummary(state)}</p>
@@ -263,6 +285,13 @@ document.addEventListener('click', async e=>{
 $('#modal').addEventListener('submit', e=>{
   e.preventDefault()
   const form=e.target, info=Object.fromEntries(new FormData(form))
+  if (form.dataset.action==='configureSeries') {
+    if (canConfigure(state)) send('configureSeries',{
+      code:state.code,round:state.round,length:Number(info.length),seconds:Number(info.seconds)
+    })
+    $('#modal').close()
+    return
+  }
   if(form.dataset.action==='fillBots') {
     if(canFill(state)) send('fillBots',{code:state.code,round:state.round})
     $('#modal').close()

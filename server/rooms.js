@@ -2,6 +2,7 @@ import { randomBytes, randomInt } from 'node:crypto'
 import { WebSocket } from 'ws'
 import { createGame, view, act, autoAction, resumeWin } from './game.js'
 import { createWinWindow } from './win-window.js'
+import { FriendSeries } from './series.js'
 import { sayings } from '../public/sayings.js'
 
 const defaults = { exchange: 30000, lack: 30000, turn: 20000, claim: 10000, bot: 700, grace: 90000 }
@@ -130,11 +131,13 @@ export class Rooms {
     const players = room.players.map(m => ({
       name: m.name, bot: m.bot, online: online(m), trustee: !!m.trustee, nextReady: !!m.nextReady,
       ...(m.filler && { filler: true }),
+      ...(room.series && { memberId: m.memberId }),
     }))
     const base = { ...common, mode: room.mode, variant: room.variant, code: room.code, round: room.round, players, seat }
     if (room.mode === 'private') {
       base.hostSeat = room.players.indexOf(room.host)
       base.waitFriends = !!room.waitFriends
+      base.series = room.series.view(room.players, room.game?.phase === 'over')
     }
     if (!room.game) return send(p.ws, { ...base, screen: 'room' })
     // Never serialize room.game or a session. The engine builds an individual projection.
@@ -169,6 +172,8 @@ export class Rooms {
         return this.hostAction(p, msg)
       case 'revariant':
         return this.hostVariant(p, msg)
+      case 'configureSeries':
+        return this.configureSeries(p, msg)
       case 'trustee':
         return this.setTrustee(p, msg)
       case 'act':
@@ -236,13 +241,17 @@ export class Rooms {
       code = String(randomInt(100000, 1000000))
     } while (this.rooms.has(code) || players.some(m => m.previousCode === code))
     const room = { code, mode, variant, players: [], round: 1 }
-    if (mode === 'private') room.host = p
+    if (mode === 'private') {
+      room.host = p
+      room.series = new FriendSeries()
+    }
     this.rooms.set(code, room)
     this.enter(room, players)
   }
 
   enter(room, players) {
     for (const p of players) {
+      room.series?.join(p)
       room.players.push(p)
       if (!p.bot) p.room = room
     }
@@ -256,8 +265,9 @@ export class Rooms {
     p.previousCode = room.code
     p.room = null
     p.trustee = p.nextReady = false
-    if (room.game) room.players[seat] = { name: p.name, bot: true }
+    if (room.game) room.players[seat] = { name: p.name, bot: true, memberId: p.memberId }
     else room.players.splice(seat, 1)
+    delete p.memberId
     room.waitFriends = false
     if (room.host === p) room.host = null
     room.successors?.delete(p)
@@ -267,6 +277,16 @@ export class Rooms {
     } else {
       this.refresh(room)
     }
+  }
+
+  configureSeries(p, msg) {
+    const room = p.room
+    if (!room?.series || room.host !== p) return error(p.ws, '仅好友房房主可设置局数和出牌时间')
+    if (msg.code !== room.code || msg.round !== room.round || Object.keys(msg).length !== 5 ||
+        !room.series.configure(msg, room)) {
+      return error(p.ws, '约局设置无效，或牌局已开始、已有牌友准备')
+    }
+    this.refresh(room)
   }
 
   hostAction(p, msg) {
@@ -347,6 +367,7 @@ export class Rooms {
     if (room.waitFriends || room.players.some(m => m.bot && !m.filler)) room.players = humans
     room.waitFriends = false
     for (const p of humans) p.nextReady = false
+    room.series?.advance()
     room.round++
     room.game = null
     room.step = null
@@ -404,18 +425,23 @@ export class Rooms {
       room.host = room.players.find(m => room.successors.has(m) && online(m))
       if (room.host) room.successors = null
     }
-    if (room.game?.phase === 'over' && room.mode !== 'practice') this.continueTable(room)
+    if (room.game?.phase === 'over' && room.mode !== 'practice') {
+      room.series?.settle(room.round, room.game)
+      this.continueTable(room)
+    }
     if (!room.game && room.players.length === 4 && room.players.every(online)) {
       room.game = createGame(room.variant)
     }
     const g = room.game
     // A partial simultaneous decision, refresh or reconnect must not extend the window.
     if (g && g.step !== room.step) {
+      if (room.step == null) room.series?.begin(room.players)
       room.step = g.step
       room.id = randomBytes(12).toString('hex')
       const now = Date.now()
       room.winWindow = g.phase === 'win' ? createWinWindow(room.round, g.step, now, this.timing.win) : null
-      room.deadline = room.winWindow || g.phase === 'over' ? null : now + this.timing[g.phase]
+      const duration = room.series && g.phase === 'turn' ? room.series.turnTime(this.timing.turn) : this.timing[g.phase]
+      room.deadline = room.winWindow || g.phase === 'over' ? null : now + duration
       room.botAt = room.deadline === null ? null : now + this.timing.bot
       if (g.phase === 'over') {
         for (const p of room.players) p.trustee = false

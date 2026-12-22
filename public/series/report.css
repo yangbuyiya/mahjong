@@ -1,0 +1,115 @@
+#modal[open]:has(.series-report) {
+  --seal:#075947;--shade:#07362e;--wash:#e4efe2;
+  display:flex;flex-direction:column;width:min(94vw,610px);max-height:min(92dvh,790px);
+  padding:0;overflow:hidden;border:2px solid #d6ac64;border-radius:20px;
+  background:linear-gradient(125deg,#fffcf1,#fff1d5);color:#372e24;
+  font-size:clamp(14px,2.6vw,16px);
+  box-shadow:0 20px 70px #15241677,inset 0 0 0 4px #fff9df,inset 0 0 0 5px #dbbd83
+}
+body[data-skin=spring] #modal[open]:has(.series-report) {
+  --seal:#a32312;--shade:#5f0d0b;--wash:#ffebd7
+}
+#modal:has(.series-report) .close {
+  width:36px;height:36px;right:12px;top:12px;z-index:1;color:#ffebbf;
+  border-radius:50%;border:1px solid #ffe9ac66;background:#160e0429
+}
+#modal:has(.series-report) h2 {
+  flex:none;display:flex;justify-content:center;align-items:center;gap:.48em;
+  margin:0;padding:.55em 1.8em .62em;color:#fff3c4;text-shadow:0 2px 1px #1c0e0666;
+  font:bold 1.85em/1.14 KaiTi,var(--serif);letter-spacing:.08em;
+  background:
+    repeating-radial-gradient(circle at 0 145%,transparent 0 10px,#ffe6a20e 11px 12px),
+    repeating-radial-gradient(circle at 100% 145%,transparent 0 10px,#ffe6a20e 11px 12px),
+    radial-gradient(ellipse at 50% 5%,var(--seal),var(--shade));
+  border-bottom:3px double #edcb84
+}
+#modal:has(.series-report) h2 .game-logo {width:2em;aspect-ratio:1;filter:drop-shadow(0 2px 2px #0004)}
+#modal:has(.series-report) h2 small {
+  display:block;font:500 max(.44em,12px)/1.4 system-ui,sans-serif;letter-spacing:.04em;
+  color:#ffdfa5;margin-top:.28em
+}
+#modal:has(.series-report) form,.series-report {
+  min-height:0;display:flex;flex-direction:column
+}
+.series-report {padding:0 clamp(12px,3vw,24px);font-variant-numeric:tabular-nums}
+.report-tabs {display:flex;justify-content:center;gap:2em;flex:none}
+.report-tabs button {
+  min-height:3.1em;padding:.3em .6em;color:#835e38;
+  font-weight:600;border-bottom:3px solid transparent
+}
+.report-tabs [aria-pressed=true] {color:var(--seal);border-color:var(--seal)}
+[data-report-panel] {overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
+.report-ranks {width:100%;table-layout:fixed;border-collapse:separate;border-spacing:0}
+.report-ranks tr>* {font-size:.95em;padding:.77em 0;border-bottom:1px solid #b58d4933}
+.report-ranks tr>*:first-child {width:11%}
+.report-ranks tr>*:nth-child(2) {width:39%;text-align:left;overflow-wrap:anywhere}
+.report-ranks tr>*:last-child {width:18%}
+.report-ranks thead th {
+  position:sticky;top:0;background:#f3e4c4;color:#76502a;font-size:.86em;z-index:1;padding:.64em 0
+}
+.report-ranks th small {
+  display:inline-block;margin-left:.45em;color:var(--seal);font-size:.8em;font-weight:500
+}
+.report-ranks th div {display:flex;gap:.24em;flex-wrap:wrap;margin-top:.34em}
+.report-award {
+  color:#7b3f0c;border:1px solid #cf9549;background:linear-gradient(#fff8cf,#ffdc8d);
+  border-radius:.35em;padding:.12em .42em;font-size:max(11px,.76em);white-space:nowrap
+}
+.report-ranks i,.report-round i {
+  display:inline-grid;place-items:center;width:1.85em;aspect-ratio:1;
+  border-radius:50%;font:bold 1em/1 system-ui,sans-serif;color:#745537
+}
+.report-ranks tr[data-place="1"] {background:linear-gradient(110deg,#ffecbc,#fff9e7)}
+.report-ranks tr[data-place="1"] i {background:linear-gradient(#ffedab,#ecac36);border:1px solid #c28b2f}
+.report-ranks tr[data-place="2"] i {background:linear-gradient(#f2f6f7,#b4c6c8);border:1px solid #a0b5b8}
+.report-ranks tr[data-place="3"] i {background:linear-gradient(#ffe6c7,#e0a472);border:1px solid #b67542}
+.report-score {font:bold 1.16em/1.2 system-ui,sans-serif}
+.report-score.gain {color:#006446}
+.report-score.loss {color:#b33216}
+.report-round {text-align:left;padding:.85em 0 .96em;border-top:1px solid #bc8a4455}
+.report-round h3 {margin:0 0 .75em;font-size:.93em;color:var(--seal)}
+.report-round h3 span {margin-left:.9em;font-size:.92em;font-weight:500;color:#785127}
+.report-round>div {display:grid;grid-template-columns:1fr 1fr;gap:.6em 2em}
+.report-round>div>div {display:flex;gap:.5em;align-items:center;font-size:.92em}
+.report-round i {flex:none;color:var(--seal);background:var(--wash);font-size:.9em}
+.report-round bdi {overflow-wrap:anywhere}
+.report-round b {flex:none;margin-left:auto}
+.report-actions {
+  flex:none;display:flex;align-items:center;gap:.75em;justify-content:space-between;
+  padding:1em 0 1.2em;border-top:1px solid #bb8e4855
+}
+.report-actions span {color:#775636;font-size:.87em}
+.report-actions .jade,.report-actions a {
+  display:grid;place-items:center;width:auto;min-height:2.76em;padding:0 1.4em;
+  color:#fff4c9;background:linear-gradient(150deg,var(--seal),var(--shade));border:1px solid #ce9c55;
+  box-shadow:0 2px 0 var(--shade);border-radius:.55em;letter-spacing:.06em;font-weight:700;text-decoration:none
+}
+.report-actions [data-report-back] {color:var(--seal);min-height:2.6em}
+[data-report-panel=picture] img {display:block;width:min(100%,480px);margin:1em auto;-webkit-touch-callout:default}
+@media(max-width:470px) {
+  .report-ranks tr>*:first-child {width:10%}
+  .report-ranks tr>*:nth-child(2) {width:37%}
+  .report-ranks tr>*:last-child {width:19%}
+  .report-round>div {column-gap:.95em}
+  .report-actions {gap:.4em}
+  .report-actions a {padding:0 .7em}
+}
+@media(max-height:520px) {
+  #modal[open]:has(.series-report) {max-height:95dvh}
+  #modal:has(.series-report) h2 {font-size:1.4em;padding:.38em 2.2em}
+  #modal:has(.series-report) h2 small {display:inline;margin-left:1em}
+  #modal:has(.series-report) h2 .game-logo {width:1.65em}
+  #modal:has(.series-report) .close {top:6px;right:9px}
+  .report-ranks tr>* {padding:.24em 0}
+  .report-ranks thead th {padding:.4em 0}
+  .report-ranks th div {display:inline-flex;margin:0 0 0 .45em;vertical-align:middle}
+  .report-tabs button {min-height:2.6em}
+  .report-actions {padding:.43em 0 .75em}
+  .report-actions .jade,.report-actions a {min-height:2.44em}
+}
+@media(max-height:355px) {
+  #modal[open]:has(.series-report) {font-size:14px}
+  .report-ranks tr>* {padding:.15em 0}
+  .report-ranks i {width:1.6em}
+  .report-award {padding:.1em .25em}
+}
