@@ -1,7 +1,8 @@
 import { isIP } from 'node:net'
 import { resolve } from 'node:path'
-import { checkServerIdentity } from 'node:tls'
 import nodemailer from 'nodemailer'
+import { MAIL_HOST } from './mail-dns.js'
+import { addressHistory, autoSocket, directTls } from './mail-route.js'
 
 export class MailError extends Error {}
 
@@ -42,16 +43,17 @@ export function accountConfig(env = process.env) {
   const port = env.SMTP_PORT ?? (ssl === 'true' ? '465' : '587')
   if (!/^\d{1,5}$/.test(port) || +port < 1 || +port > 65535) invalid('SMTP_PORT')
   const address = env.SMTP_CONNECT_IP ?? ''
-  const tls = {rejectUnauthorized:true, minVersion:'TLSv1.2'}
-  if (address !== '') {
-    if (env.SMTP_HOST.toLowerCase() !== 'mail.linux.do' || ssl !== 'true' || Number(port) !== 465 ||
-        typeof address !== 'string' || !isIP(address) || address.includes('%')) invalid('SMTP_CONNECT_IP')
-    // Nodemailer omits SNI for IP literals. Keep the normal CA check and bind
-    // the certificate to the mail service, never to the supplied IP address.
-    tls.checkServerIdentity = (_, certificate) => checkServerIdentity('mail.linux.do',certificate)
-  }
+  const auto = address === 'auto'
+  const dir = resolve(env.MAHJONG_DATA_DIR)
+  if (address !== '' && (env.SMTP_HOST.toLowerCase() !== MAIL_HOST || ssl !== 'true' || Number(port) !== 465 ||
+      typeof address !== 'string' || (!auto && (!isIP(address) || address.includes('%'))))) invalid('SMTP_CONNECT_IP')
+  const history = address && addressHistory(dir)
+  let source
   const transport = nodemailer.createTransport({
-    host:address || env.SMTP_HOST, port:Number(port), secure:ssl === 'true', requireTLS:ssl === 'false', tls,
+    host:auto ? MAIL_HOST : address || env.SMTP_HOST,
+    port:Number(port), secure:ssl === 'true', requireTLS:ssl === 'false',
+    tls:address ? {...directTls} : {rejectUnauthorized:true, minVersion:'TLSv1.2'},
+    ...(auto && {getSocket:autoSocket(history,{selected:value=>{source=value}})}),
     auth:{user:env.SMTP_USER, pass:env.SMTP_PASSWORD},
     connectionTimeout:10000, greetingTimeout:7000, socketTimeout:15000,
     disableFileAccess:true, disableUrlAccess:true
@@ -61,11 +63,15 @@ export function accountConfig(env = process.env) {
   async function verifyMail() {
     try {
       if (!await transport.verify()) throw new Error()
+      if (address && !auto) history.remember(address)
+      if (auto) return source
     } catch (error) {
       switch (error?.code) {
         case 'EAUTH': throw new MailError('SMTP 认证失败，请检查发信账号和授权码')
         case 'ETIMEDOUT': throw new MailError('SMTP 连接超时，请检查地址、端口和服务器出站网络')
-        case 'EDNS': throw new MailError('SMTP 域名解析失败，请检查 SMTP_HOST 和 DNS')
+        case 'EDNS': throw new MailError(auto
+          ? 'SMTP 自动解析失败，暂无可用备用地址。请检查到 Google 或 Cloudflare 的 HTTPS 连接，或指定已验证的 IP 巡检'
+          : 'SMTP 域名解析失败，请检查 SMTP_HOST 和 DNS')
         case 'ETLS': throw new MailError('SMTP 加密连接失败，请检查端口、TLS 模式和证书')
         default: throw new MailError('SMTP 检查失败，请检查发信配置、证书和服务器网络')
       }
@@ -90,5 +96,5 @@ export function accountConfig(env = process.env) {
     }
   }
 
-  return {dbPath:resolve(env.MAHJONG_DATA_DIR,'mahjong.sqlite'),origin,sendCode,verifyMail}
+  return {dbPath:resolve(dir,'mahjong.sqlite'),origin,sendCode,verifyMail}
 }

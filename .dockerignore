@@ -12,5 +12,6 @@ deploy/*
 !deploy/probe.mjs
 **/.env*
 **/account.env
+**/smtp-address.json*
 **/*.sqlite
 **/*.sqlite-*

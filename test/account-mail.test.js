@@ -2,6 +2,8 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { resolve } from 'node:path'
 import { spawnSync } from 'node:child_process'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import nodemailer from 'nodemailer'
 import { accountConfig } from '../server/account/mail.js'
 
@@ -104,6 +106,49 @@ test('直连地址拒绝非 IP、其他发信主机、非 465 或未启用隐式
     assert.throws(()=>accountConfig({...linuxMail,...bad}),{message:'请检查账号配置 SMTP_CONNECT_IP'})
   }
   assert.equal(options(),undefined)
+})
+
+test('auto 仅限 Linux DO 465，不在初始化时解析，投递失败和认证失败均不重试', async t=>{
+  const dns = t.mock.method(globalThis,'fetch', async ()=>{throw Error('offline')})
+  const send = t.mock.fn(async ()=>{throw Object.assign(Error('unknown after DATA'),{code:'ETIMEDOUT'})})
+  const verify = t.mock.fn(async ()=>{throw Object.assign(Error('denied'),{code:'EAUTH'})})
+  let transport
+  t.mock.method(nodemailer,'createTransport',opts=>{
+    transport=opts
+    return {sendMail:send, verify}
+  })
+  const dir=mkdtempSync(resolve(tmpdir(),'mahjong-auto-'))
+  t.after(()=>rmSync(dir,{recursive:true,force:true}))
+  const auto = {...linuxMail,SMTP_CONNECT_IP:'auto',MAHJONG_DATA_DIR:dir}
+  for(const invalid of [{SMTP_PORT:'587'},{SMTP_SSL:'false'},{SMTP_HOST:env.SMTP_HOST}]) {
+    assert.throws(()=>accountConfig({...auto,...invalid}),{message:'请检查账号配置 SMTP_CONNECT_IP'})
+  }
+  const config=accountConfig(auto)
+  assert.equal(transport.host,'mail.linux.do')
+  assert.equal(transport.secure,true)
+  assert.equal(typeof transport.getSocket,'function')
+  assert.equal(dns.mock.callCount(),0)
+  await assert.rejects(config.sendCode(input),{message:'验证码邮件发送失败'})
+  await assert.rejects(config.verifyMail(),/认证失败/)
+  assert.equal(send.mock.callCount(),1)
+  assert.equal(verify.mock.callCount(),1)
+  assert.equal(dns.mock.callCount(),0)
+  const result=await new Promise(resolve=>transport.getSocket({},e=>resolve(e)))
+  assert.equal(result.code,'EDNS')
+})
+
+test('手动巡检认证通过后才保存公网备用地址，不会把账号或密码写入文件',async t=>{
+  const dir=mkdtempSync(resolve(tmpdir(),'mahjong-check-'))
+  t.after(()=>rmSync(dir,{recursive:true,force:true}))
+  const verify=t.mock.fn(async()=>false)
+  t.mock.method(nodemailer,'createTransport',()=>({verify}))
+  const config=accountConfig({...linuxMail,SMTP_CONNECT_IP:'1.1.1.1',MAHJONG_DATA_DIR:dir})
+  const read=()=>JSON.parse(readFileSync(resolve(dir,'smtp-address.json'),'utf8'))
+  await assert.rejects(config.verifyMail())
+  assert.throws(read,{code:'ENOENT'})
+  verify.mock.mockImplementation(async()=>true)
+  await config.verifyMail()
+  assert.deepEqual(read(),{address:'1.1.1.1',verifiedAt:read().verifiedAt})
 })
 
 test('无效的站点和发信配置拒绝启用，错误仅显示配置名', t => {

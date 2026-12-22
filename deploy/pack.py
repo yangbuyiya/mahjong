@@ -112,7 +112,7 @@ def game_layer(stage, offline):
             for path in files:
                 if path.is_symlink() or path.suffix.lower() in {".node", ".exe", ".dll", ".so", ".dylib"}:
                     raise ValueError(f"离线打包不支持链接或原生依赖 {path}")
-                if (path.is_dir() or path.name.startswith((".env", ".local-config")) or
+                if (path.is_dir() or path.name.startswith((".env", ".local-config", "smtp-address.json")) or
                         path.name.lower().endswith(".env") or ".sqlite" in path.name.lower()):
                     continue
                 add(archive, "app/" + path.relative_to(root).as_posix(), path.read_bytes(), uid=1000)

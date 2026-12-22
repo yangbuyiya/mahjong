@@ -5,6 +5,7 @@ node_modules/
 .env.*
 !.env.example
 account.env
+smtp-address.json*
 *.sqlite
 *.sqlite-*
 release/

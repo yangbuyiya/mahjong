@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 在项目根目录执行 bash scripts/test-offline.sh release/mahjong-1.9.0-amd64.run
+# 在项目根目录执行 bash scripts/test-offline.sh release/mahjong-1.9.1-amd64.run
 set -euo pipefail
 
 if [[ $# != 1 || ! -f $1 || ! ${1##*/} =~ ^mahjong-(.+)-(amd64|arm64)\.run$ ]]; then
@@ -84,7 +84,7 @@ check_case '只校验，不调用 Docker' 成功 '' "$package" --check
 install='load container create start exec rename'
 echo 'INVALID=caller' > "$work/account.env"
 check_case '游客模式不读取调用目录的配置，保留数据卷并通过健康检查' 成功 "$install" "$package"
-printf 'SMTP_ENABLED=true\r\nSMTP_CONNECT_IP=192.0.2.1\r\n' > "$dir/account.env"
+printf 'SMTP_ENABLED=true\r\nSMTP_HOST=mail.linux.do\r\nSMTP_CONNECT_IP=auto\r\n' > "$dir/account.env"
 TEST_ENV_FILE="$dir/account.env" check_case '从含空格的安装目录自动读取配置' 成功 "$install" "$package"
 echo 'INVALID=package' > "$dir/account.env"
 printf 'SMTP_ENABLED=false' > "$work/explicit config.env"
