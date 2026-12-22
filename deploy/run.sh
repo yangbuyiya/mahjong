@@ -26,9 +26,10 @@ echo "镜像 $image，容器 mahjong，端口 127.0.0.1:13000 -> 3000"
 volume=${MAHJONG_DATA_VOLUME:-mahjong-data}
 [[ $volume =~ ^[a-zA-Z0-9][a-zA-Z0-9_.-]+$ ]] || { echo '数据卷名称无效' >&2; exit 2; }
 echo "持久卷 $volume -> /data"
-env_file=${MAHJONG_ACCOUNT_ENV:-/etc/mahjong/account.env}
-options=()
-if [[ -n ${MAHJONG_ACCOUNT_ENV:-} || -e $env_file ]]; then
+env_file=${MAHJONG_ACCOUNT_ENV:-${MAHJONG_DEFAULT_ACCOUNT_ENV:-/etc/mahjong/account.env}}
+# Bash before 4.4 treats an empty array as unset under set -u. Every container needs this mount.
+create_options=(--mount "type=volume,src=$volume,dst=/data")
+if [[ -n ${MAHJONG_ACCOUNT_ENV:-} || -e $env_file || -L $env_file ]]; then
   [[ $env_file == /* && -f $env_file && -r $env_file ]] || {
     echo '请为 MAHJONG_ACCOUNT_ENV 指定服务器上可读的绝对文件路径' >&2; exit 2;
   }
@@ -40,8 +41,14 @@ if [[ -n ${MAHJONG_ACCOUNT_ENV:-} || -e $env_file ]]; then
       *) echo '账号配置文件有未知项目，请按 deploy/account.env.example 填写' >&2; exit 2 ;;
     esac
   done < "$env_file"
-  options+=(--env-file "$env_file")
-  echo '已指定服务器账号配置文件。'
+  create_options+=(--env-file "$env_file")
+  if [[ -n ${MAHJONG_ACCOUNT_ENV:-} ]]; then
+    echo '使用 MAHJONG_ACCOUNT_ENV 指定的账号配置文件。'
+  elif [[ -n ${MAHJONG_DEFAULT_ACCOUNT_ENV:-} ]]; then
+    echo '使用安装包同目录的 account.env。'
+  else
+    echo '使用 /etc/mahjong/account.env。'
+  fi
 else
   echo '未指定账号配置文件，使用游客模式。'
 fi
@@ -61,7 +68,7 @@ if [[ -n $old && $owner != run.sh ]]; then
 fi
 if (( !local_image )); then docker pull "$image"; fi
 new=$(docker create --pull=never --name mahjong.next --label com.yby6.mahjong.owner=run.sh \
-  --mount "type=volume,src=$volume,dst=/data" "${options[@]}" \
+  "${create_options[@]}" \
   -e NODE_ENV=production -e MAHJONG_DATA_DIR=/data/account \
   --restart unless-stopped -p 127.0.0.1:13000:3000 "$image")
 

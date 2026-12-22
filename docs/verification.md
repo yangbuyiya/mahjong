@@ -52,6 +52,22 @@ Windows 上使用 Node.js 26.13.0、Chrome 和独立 WebSocket 会话验证。�
 
 ## 已有 Nginx 的单容器方案
 
+### 1.9.0 离线安装
+
+在项目根目录使用 Git Bash 5.2 的 `BASH_COMPAT=4.2` 和 `4.3` 两种兼容设置，分别执行 `bash scripts/test-offline.sh release/mahjong-1.9.0-amd64.run`。脚本使用模拟 Docker、临时目录和测试配置，不读取真实账号文件。覆盖游客启动、跨目录查找、显式路径优先、两种配置错误、仅校验、架构不匹配及两种损坏包检查。安装时数据卷参数始终存在，避免旧版 Bash 在 `set -u` 下展开空数组。兼容设置不能完全模拟旧版解释器，尚未在 CentOS 的原生 Bash 和真实 Docker 上复测。
+
+服务器确认无进行中的牌局后，在安装包所在的私有目录运行以下命令。使用邮箱时，将 `account.env` 单独放在安装包旁，或先设置 `MAHJONG_ACCOUNT_ENV` 指向绝对路径。游客模式只需安装包。
+
+```bash
+bash mahjong-1.9.0-amd64.run --check
+bash mahjong-1.9.0-amd64.run
+curl -fsS http://127.0.0.1:13000/healthz
+```
+
+健康接口应返回 `{"ok":true}`。启用邮箱时另可执行 `docker exec mahjong node server/account/check-mail.js` 验证连接和认证，不触发真实邮件。
+
+### 1.3.0 历史记录
+
 - 1.3.0 两个 Linux 离线包分别针对 amd64 和 arm64。按 Node 24 官方镜像层与锁定的生产依赖组装，crane 校验通过。校验了架构、镜像清单和入口，两个应用层一致。取出应用层后在 Windows 的 Node.js 中运行全部 56 项测试通过。
 - 已用 `.\deploy\pack.cmd --arch all --offline` 从本机缓存生成两个单文件包。各包内嵌的镜像摘要与对应归档及清单一致。检查了 [deploy 目录说明](../deploy/README.md) 的 13 个文件和本地链接。
 - 在项目根目录用 Git Bash 执行下面两条命令。模拟 Docker 和主机架构，两份正式包各通过 5 项检查，覆盖仅校验、离线安装、架构不符、损坏包校验和损坏包安装。首次安装只使用本地镜像，异常路径均在调用 Docker 前退出。

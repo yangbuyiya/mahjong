@@ -6,7 +6,26 @@
 
 ## 开启邮箱登录和战绩
 
-1. 在服务器创建仅部署账号可读的 `/etc/mahjong/account.env`，权限设为 `600`。内容参照[配置模板](../deploy/account.env.example)。每行填写一项，等号两侧不加空格，值不用引号。`SMTP_USER` 填 SMTP 登录名，`SMTP_FROM` 填服务商允许的发件邮箱，`SMTP_PASSWORD` 填授权码。真实文件留在服务器，勿提交、打包或发送给他人。
+所有部署方式都优先使用 `MAHJONG_ACCOUNT_ENV` 指定的已有文件，必须填写服务器上的绝对路径。未指定时按下表查找。
+
+| 启动方式 | 默认配置位置 |
+| --- | --- |
+| 新版离线安装包 `.run` | 仅查找与 `.run` 同目录的 `account.env`。从其他目录执行时，也按安装包所在目录查找，不回退到 `/etc/mahjong/account.env`。 |
+| 单独执行 `run.sh`（含 `--local`）或用 `deploy/deploy.sh` 启动 Compose | `/etc/mahjong/account.env` |
+
+未指定路径且默认文件不存在，或配置文件为空时，服务以游客模式启动。显式指定的路径有误、文件存在但不可读或文件格式错误时，部署会报错，请修正后重试。
+
+**从旧版离线包升级**时，若要继续使用原有的 `/etc/mahjong/account.env`，每次安装或更新都可在安装命令前指定该路径。
+
+```bash
+MAHJONG_ACCOUNT_ENV=/etc/mahjong/account.env bash mahjong-1.9.0-amd64.run
+```
+
+也可将原文件迁到新版安装包所在的私有目录，保留文件名 `account.env` 和权限 `600`，并在启动前执行 `unset MAHJONG_ACCOUNT_ENV` 取消旧设置。
+
+### 首次配置
+
+1. 按上表在服务器创建仅部署账号可读的 `account.env`，权限设为 `600`。内容参照[配置模板](../deploy/account.env.example)。每行填写一项，等号两侧不加空格，值不用引号。`SMTP_USER` 填 SMTP 登录名，`SMTP_FROM` 填服务商允许的发件邮箱，`SMTP_PASSWORD` 填授权码。真实文件独立保存，勿提交、打包或发送给他人。
 
    ```dotenv
    GAME_ORIGIN=https://mj.example.com
@@ -22,7 +41,7 @@
    ```
 
 2. 将 `GAME_ORIGIN` 替换为玩家实际访问的 HTTPS 源，非标准端口要写全，如 `https://mj.example.com:8443`。不带路径。QQ 邮箱先开启 SMTP 并创建授权码。若使用 Linux DO 邮箱，将主机改为 `mail.linux.do`，端口仍为 `465`、`SMTP_SSL=true`，换用对应服务的账号和授权信息。请以服务商配置和下方连通性测试为准。使用 587 等 STARTTLS 端口时设 `SMTP_SSL=false`，仍[强制加密并校验证书](https://nodemailer.com/smtp)。`SMTP_TO` 留空，验证码只发往本次注册或重置的邮箱，10 分钟有效。
-3. 运行下方任一部署命令。单容器、离线包和 `deploy/deploy.sh` 都自动读取上述文件。自选路径时，在启动前执行 `export MAHJONG_ACCOUNT_ENV=/服务器绝对路径/account.env`，后续更新也要保留该设置。更改邮件配置后重新执行部署命令以重建容器。凭据由运行环境传给游戏进程，有 Docker 管理权限的人能查看，勿公开 `docker inspect` 和 Compose 的完整配置。
+3. 运行下方任一部署命令。自选路径时，在启动前执行 `export MAHJONG_ACCOUNT_ENV=/服务器绝对路径/account.env`，后续更新也要保留该设置。更改邮件配置后重新执行部署命令以重建容器。凭据由运行环境传给游戏进程，有 Docker 管理权限的人能查看，勿公开 `docker inspect` 和 Compose 的完整配置。
 4. 启动后运行 `docker exec mahjong node server/account/check-mail.js`，只检查 SMTP 连接、加密及认证，[不会发邮件或验证最终投递](https://nodemailer.com/smtp#verifying-the-connection)。如遇超时，检查服务器 DNS、出站端口和邮件服务可用性。认证失败则核对登录名和授权码。再用自己的邮箱在 HTTPS 大厅进行一次注册收信测试。使用 Compose 时将上面的 `mahjong` 换成 `"$(docker ps -q --filter label=com.docker.compose.project=sichuan-mahjong --filter label=com.docker.compose.service=game)"`。
 
 未设 `SMTP_ENABLED=true` 时只开放游客功能。启用后缺少必要字段会报配置错误。数据目录由容器设置，本机调试时可用 `node --env-file=外部文件路径 server/index.js`，另填 `MAHJONG_DATA_DIR` 指向项目外的私有目录。仅开发时可用 `GAME_ORIGIN=http://127.0.0.1:3000`。
@@ -35,9 +54,11 @@
 
 离线安装包内嵌了启动脚本，首次使用该配置需重新打包或使用支持该项的新版安装包。回退到不支持此项的旧脚本或旧安装包前，请从 `account.env` 删除整行 `SMTP_CONNECT_IP`，即使值为空也要删除。
 
-## 方案一 · 离线部署，只上传一个文件
+## 方案一 · 离线部署
 
-服务器执行 `uname -m`。如果是 `x86_64`，在 Windows 项目根目录执行 `.\deploy\pack.cmd`，将 `release/mahjong-1.9.0-amd64.run` 以二进制方式上传。已有该包可直接上传。若为 `aarch64`，执行 `.\deploy\pack.cmd --arch arm64`，上传和执行时把文件名中的 `amd64` 改成 `arm64`。
+服务器执行 `uname -m`。如果是 `x86_64`，在 Windows 项目根目录执行 `.\deploy\pack.cmd`，将 `release/mahjong-1.9.0-amd64.run` 以二进制方式上传。若为 `aarch64`，执行 `.\deploy\pack.cmd --arch arm64`，上传和执行时把文件名中的 `amd64` 改成 `arm64`。新版仍为 1.9.0，请使用重新打包的文件，旧的同名包不会自动查找旁边的配置。
+
+游客模式只需上传新版 `.run`。启用账号时，将独立的 `account.env` 另行上传或创建在同一个私有目录。例如，执行 `bash /opt/mahjong/mahjong-1.9.0-amd64.run` 时，默认读取 `/opt/mahjong/account.env`。下次更新只需替换安装包，保留原配置。
 
 在服务器的上传目录中，用有 Docker 权限的账号运行以下命令。
 

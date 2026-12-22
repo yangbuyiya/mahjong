@@ -1,19 +1,19 @@
 # 川湘麻将部署目录
 
-**服务器已装 Docker，Nginx 跑在宿主机上，推荐只上传一个 `.run` 文件。** 它包含游戏镜像和启动脚本。已有成品包可从第 2 步开始。服务器无需下载源码、登录镜像仓库或安装 Node.js、Python、Compose。
+**服务器已装 Docker，Nginx 跑在宿主机上，推荐用新版 `.run` 离线安装。** 游客模式只需上传安装包。启用邮箱登录和个人战绩时，在同一私有目录再放一份独立的 [`account.env`](../docs/deployment.md#开启邮箱登录和战绩)。安装包已包含游戏镜像和启动脚本，服务器无需下载源码、登录镜像仓库或安装 Node.js、Python、Compose。
 
-默认游客可玩。启用邮箱登录和个人战绩时，请先在服务器[填写一次账号配置](../docs/deployment.md#开启邮箱登录和战绩)。更新前先[备份持久卷](../docs/deployment.md#备份和恢复)，保留旧安装包。
+**从旧包升级**时，先[备份持久卷](../docs/deployment.md#备份和恢复)，另存旧包。新版仍为 1.9.0，请确认已换成重新打包的文件。原来使用 `/etc/mahjong/account.env` 的服务器，可在每次执行新版安装包前运行 `export MAHJONG_ACCOUNT_ENV=/etc/mahjong/account.env` 继续使用原文件，也可将配置迁到安装包旁。
 
 ## 最短部署流程
 
 1. **在 Windows 项目根目录打包**。先在服务器执行 `uname -m` 确认 CPU 架构，再按表选一行。命令在 PowerShell 执行，成品放在项目的 `release/` 下。
 
-   | 服务器输出 | 电脑上的打包命令 | 只上传这个文件 |
+   | 服务器输出 | 电脑上的打包命令 | 安装包 |
    | --- | --- | --- |
    | `x86_64` | `.\deploy\pack.cmd` | `mahjong-1.9.0-amd64.run` |
    | `aarch64` | `.\deploy\pack.cmd --arch arm64` | `mahjong-1.9.0-arm64.run` |
 
-2. **在服务器的上传目录执行**。使用有 Docker 权限的账号。下例是 x86_64，ARM 服务器把文件名中的 `amd64` 换成 `arm64`。
+2. **上传并启动**。将新版安装包上传到服务器的私有目录。已有同目录配置时，更新只需替换 `.run`。首次启用邮箱时，另行上传或创建 `account.env`，执行 `chmod 600 account.env`。在上传目录中使用有 Docker 权限的账号执行以下命令。下例是 x86_64，ARM 服务器把文件名中的 `amd64` 换成 `arm64`。
 
    ```bash
    bash mahjong-1.9.0-amd64.run
@@ -25,6 +25,12 @@
 3. **首次接入域名**。把 [nginx-location.conf](nginx-location.conf) 中的 `location /` 放进麻将独立域名的 HTTPS `server` 块，替换原来的同名段。保留自己的证书和域名，执行 `sudo nginx -t && sudo nginx -s reload`。手机关闭 Wi-Fi 后打开 `https://你的域名/`，创建房间并邀请异地朋友入桌。无需对公网开放 13000。
 
 如果 Nginx 也在 Docker 容器里，请看[容器网络说明](../docs/deployment.md#备用操作)。容器内的 `127.0.0.1` 指向该容器自己。
+
+## 账号配置从哪里读取
+
+- 如果指定了 `MAHJONG_ACCOUNT_ENV`，优先使用它指向的现有文件，路径必须是绝对路径。
+- 未指定时，新版 `.run` 只查找**安装包所在目录**的 `account.env`。从其他目录执行也一样，不查当前工作目录，不回退到 `/etc/mahjong/account.env`。单独运行 `run.sh` 和通过 `deploy.sh` 部署 Compose 仍默认读取 `/etc/mahjong/account.env`。
+- 未指定路径且默认文件不存在，或文件为空时，使用游客模式。显式路径错误、文件不可读或格式错误会报错，需修正后再运行。
 
 ## 每个文件是做什么的
 
@@ -40,7 +46,7 @@
 | [push.cmd](push.cmd) | Windows 开发机 | 用 Git Bash 调用 `push.sh` 向阿里云发布镜像。离线安装可跳过。 |
 | [push.sh](push.sh) | 开发机 | 默认用 Docker Buildx 构建并推送。加 `--archive` 用 crane 校验并推送已有镜像，不会重新打包最新代码。 |
 | [.local-config.example](.local-config.example) | 开发机，可选 | 阿里云仓库地址和凭证样例。需要时复制为 `.local-config` 供 `push.sh` 读取。真实配置留在本机，切勿提交或上传。 |
-| [account.env.example](account.env.example) | 服务器，可选 | 邮箱注册和重置的配置格式，未含凭据。真实文件放在 `/etc/mahjong/account.env`，可用 `MAHJONG_ACCOUNT_ENV` 指定其他绝对路径。 |
+| [account.env.example](account.env.example) | 服务器，可选 | 邮箱注册和重置的配置模板，未含凭据。按[配置读取规则](#账号配置从哪里读取)单独存放 `account.env`，勿打包或提交。 |
 | [deploy.sh](deploy.sh) | 空白服务器 | 另一套入口，需要完整源码和 Docker Compose。支持 `up`、`check`、`status`、`logs`、`rollback`。已有 Nginx 占用 80/443 时请跳过。 |
 | [compose.yaml](compose.yaml) | 由 `deploy.sh` 调用 | 定义游戏和 Caddy 两个容器、健康检查、日志、独立账号卷、证书卷及 80/443 端口。 |
 | [Caddyfile](Caddyfile) | Caddy 容器 | 读取 `GAME_DOMAIN`，由 Caddy 管理 HTTPS 并代理到 `game:3000`。已有 Nginx 时用不到。 |
