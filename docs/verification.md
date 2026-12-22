@@ -52,6 +52,13 @@ Windows 上使用 Node.js 26.13.0、Chrome 和独立 WebSocket 会话验证。�
 
 ## 已有 Nginx 的单容器方案
 
+### 1.9.2 邮箱首次选址
+
+- 本机用空数据目录、无代理进程和 `SMTP_CONNECT_IP=auto` 运行 `node server/account/check-mail.js --fresh`，通过实时解析、TLS 和 SMTP 认证，未发送邮件。检查结束时目录仍为空。实测 DNSPod 与阿里云返回的地址不同，单凭 DNS 响应无法确定能否发信。
+- `npm test` 通过 143 项，覆盖两家海外服务不可用、不同响应格式、地址不可达、IPv6 选择、证书错误、并发握手清理、错误地址回退和独立巡检。浏览器回归 `npm run test:account` 使用内存收件箱，覆盖注册、跨端登录、找回密码和旧会话失效，两套皮肤、五种尺寸均通过。
+- `bash scripts/test-offline.sh release/mahjong-1.9.2-amd64.run` 通过 9 项模拟检查，另核对镜像层摘要、架构、版本与发信代码。未发现私有配置、授权码或备用地址记录。尚未在目标 CentOS 上安装该包。
+- 生产服务器需要独立执行 [首次选址巡检](deployment.md#linux-do-邮箱直连)。只有 `--fresh` 通过才能确认当前网络无需手动指定地址，也没有借用历史记录。
+
 ### 1.9.1 邮箱自动选址
 
 - `npm test` 通过 135 项，包含 HTTPS DNS 双源、缓存过期、并发合并、非法地址、握手失败换址、备用记录超期、认证与投递失败不重复提交等场景。`npm run test:account` 在两种皮肤、五种视口下通过。

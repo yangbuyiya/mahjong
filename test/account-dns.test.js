@@ -24,7 +24,7 @@ test('自动选址拒绝格式错误、内网、特殊用途、作用域和映�
     '198.20.0.1','2001:4860:4860::8888','2606:4700::1111']) assert.equal(isPublicAddress(ip),true,ip)
 })
 
-test('按需并行查询两家固定服务，仅发送主机名和记录类型，合并并发并规范化去重', async t => {
+test('按需并行查询四家固定服务，仅发送主机名和记录类型，合并并发并规范化去重', async t => {
   assert.equal(MAIL_HOST,'mail.linux.do')
   const fetchImpl = t.mock.fn(async url => {
     const ip6 = url.startsWith('https://dns.google') ? '2606:4700:4700:0:0:0:0:1111' : aaaa.data
@@ -33,7 +33,7 @@ test('按需并行查询两家固定服务，仅发送主机名和记录类型�
   const resolve = createMailResolver({fetchImpl})
   assert.equal(fetchImpl.mock.callCount(),0)
   const jobs = [resolve(), resolve(), resolve(true)]
-  assert.equal(fetchImpl.mock.callCount(),4)
+  assert.equal(fetchImpl.mock.callCount(),8)
   const results = await Promise.all(jobs)
   const urls = []
   for (const {arguments:[url,options]} of fetchImpl.mock.calls) {
@@ -46,14 +46,53 @@ test('按需并行查询两家固定服务，仅发送主机名和记录类型�
   assert.deepEqual(urls.sort(),[
     'https://cloudflare-dns.com/dns-query?name=mail.linux.do&type=A',
     'https://cloudflare-dns.com/dns-query?name=mail.linux.do&type=AAAA',
+    'https://dns.alidns.com/resolve?name=mail.linux.do&type=A',
+    'https://dns.alidns.com/resolve?name=mail.linux.do&type=AAAA',
     'https://dns.google/resolve?name=mail.linux.do&type=A',
-    'https://dns.google/resolve?name=mail.linux.do&type=AAAA'
+    'https://dns.google/resolve?name=mail.linux.do&type=AAAA',
+    'https://doh.pub/dns-query?name=mail.linux.do&type=A',
+    'https://doh.pub/dns-query?name=mail.linux.do&type=AAAA'
   ])
   for (const result of results) assert.deepEqual(result,[a.data,aaaa.data])
   results[0].pop()
   assert.deepEqual(results[1],[a.data,aaaa.data])
   assert.deepEqual(await resolve(),[a.data,aaaa.data])
-  assert.equal(fetchImpl.mock.callCount(),4)
+  assert.equal(fetchImpl.mock.callCount(),8)
+})
+
+test('无代理和历史记录时，海外解析均离线，任一国内服务可独立提供地址',async()=>{
+  for (const source of ['doh.pub','dns.alidns.com']) {
+    const resolve=createMailResolver({fetchImpl:async url=>{
+      if (new URL(url).hostname!==source) throw Error('offline')
+      const reply=answer(url,[a,aaaa])
+      if (source==='dns.alidns.com') reply.Question=reply.Question[0]
+      return Response.json(reply)
+    }})
+    assert.deepEqual(await resolve(),[a.data,aaaa.data])
+  }
+})
+
+test('仅为阿里云兼容单对象问题，仍必须精确匹配查询主机与类型',async()=>{
+  const resolve=createMailResolver({fetchImpl:async url=>{
+    const reply=answer(url,[a,aaaa])
+    reply.Question=reply.Question[0]
+    if (url.includes('alidns')) {
+      if (reply.Question.type===1) reply.Question.name='other.test'
+      else reply.Question.type=1
+    }
+    return Response.json(reply)
+  }})
+  await assert.rejects(resolve(),{code:'EDNS'})
+})
+
+test('同一解析源的长列表不会挤掉其他来源的首选地址',async()=>{
+  const resolve=createMailResolver({fetchImpl:async url=>{
+    const host=new URL(url).hostname
+    if (host==='doh.pub') return Response.json(answer(url,[a,{...a,data:'8.8.8.8'},aaaa]))
+    if (host==='dns.alidns.com') return Response.json(answer(url,[{...a,data:'9.9.9.9'}]))
+    throw Error('offline')
+  }})
+  assert.deepEqual(await resolve(),[a.data,'9.9.9.9','8.8.8.8',aaaa.data])
 })
 
 test('按最短 TTL 到期替换，强制刷新也合并并发，零 TTL 当次可用但不缓存', async t => {
@@ -72,10 +111,10 @@ test('按最短 TTL 到期替换，强制刷新也合并并发，零 TTL 当次�
   TTL = 0
   const results = await Promise.all([resolve(true),resolve(true),resolve()])
   for (const result of results) assert.deepEqual(result,['9.9.9.9'])
-  assert.equal(fetchImpl.mock.callCount(),12)
+  assert.equal(fetchImpl.mock.callCount(),24)
   data = a.data
   assert.deepEqual(await resolve(),[a.data])
-  assert.equal(fetchImpl.mock.callCount(),16)
+  assert.equal(fetchImpl.mock.callCount(),32)
 })
 
 test('单源故障不影响另一家，过滤无关域名、类型、地址族、TTL 和非公网记录', async () => {
@@ -125,7 +164,7 @@ test('无 Content-Length 的流式响应读到超限即取消，不等待剩余�
     cancel
   }))})
   await assert.rejects(resolve(),{code:'EDNS'})
-  assert.equal(cancel.mock.callCount(),4)
+  assert.equal(cancel.mock.callCount(),8)
 })
 
 test('共同超时会取消慢查询，保留已完成结果，全部超时时返回 EDNS', {timeout:2000}, async () => {
@@ -137,9 +176,9 @@ test('共同超时会取消慢查询，保留已完成结果，全部超时时�
     return new Promise(() => {})
   }})
   assert.deepEqual(await resolve(),[a.data])
-  assert.equal(signals.length,2)
+  assert.equal(signals.length,6)
   slow = true
   await assert.rejects(resolve(true),{code:'EDNS'})
-  assert.equal(signals.length,6)
+  assert.equal(signals.length,14)
   assert.ok(signals.every(signal => signal.aborted))
 })

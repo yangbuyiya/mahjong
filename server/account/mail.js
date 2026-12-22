@@ -29,7 +29,7 @@ function mailbox(value) {
     domain.includes('.') && domain.split('.').every(p => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(p))
 }
 
-export function accountConfig(env = process.env) {
+export function accountConfig(env = process.env, {fresh = false} = {}) {
   if (env.SMTP_ENABLED !== 'true') return
   for (const field of ['GAME_ORIGIN','MAHJONG_DATA_DIR','SMTP_HOST','SMTP_USER','SMTP_PASSWORD','SMTP_FROM']) {
     if (typeof env[field] !== 'string' || !env[field].trim() || /[\x00-\x1f\x7f]/.test(env[field])) invalid(field)
@@ -44,10 +44,11 @@ export function accountConfig(env = process.env) {
   if (!/^\d{1,5}$/.test(port) || +port < 1 || +port > 65535) invalid('SMTP_PORT')
   const address = env.SMTP_CONNECT_IP ?? ''
   const auto = address === 'auto'
+  if (fresh && !auto) throw new MailError('--fresh 巡检需要 SMTP_CONNECT_IP=auto')
   const dir = resolve(env.MAHJONG_DATA_DIR)
   if (address !== '' && (env.SMTP_HOST.toLowerCase() !== MAIL_HOST || ssl !== 'true' || Number(port) !== 465 ||
       typeof address !== 'string' || (!auto && (!isIP(address) || address.includes('%'))))) invalid('SMTP_CONNECT_IP')
-  const history = address && addressHistory(dir)
+  const history = address && !fresh ? addressHistory(dir) : undefined
   let source
   const transport = nodemailer.createTransport({
     host:auto ? MAIL_HOST : address || env.SMTP_HOST,
@@ -70,7 +71,7 @@ export function accountConfig(env = process.env) {
         case 'EAUTH': throw new MailError('SMTP 认证失败，请检查发信账号和授权码')
         case 'ETIMEDOUT': throw new MailError('SMTP 连接超时，请检查地址、端口和服务器出站网络')
         case 'EDNS': throw new MailError(auto
-          ? 'SMTP 自动解析失败，暂无可用备用地址。请检查到 Google 或 Cloudflare 的 HTTPS 连接，或指定已验证的 IP 巡检'
+          ? 'SMTP 自动解析失败，'+(fresh ? '本次已忽略备用地址。' : '暂无可用备用地址。')+'请检查服务器到公共 DNS 的 HTTPS 连接'
           : 'SMTP 域名解析失败，请检查 SMTP_HOST 和 DNS')
         case 'ETLS': throw new MailError('SMTP 加密连接失败，请检查端口、TLS 模式和证书')
         default: throw new MailError('SMTP 检查失败，请检查发信配置、证书和服务器网络')

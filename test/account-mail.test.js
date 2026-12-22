@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import https from 'node:https'
 import { resolve } from 'node:path'
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import nodemailer from 'nodemailer'
 import { accountConfig } from '../server/account/mail.js'
@@ -109,7 +110,7 @@ test('直连地址拒绝非 IP、其他发信主机、非 465 或未启用隐式
 })
 
 test('auto 仅限 Linux DO 465，不在初始化时解析，投递失败和认证失败均不重试', async t=>{
-  const dns = t.mock.method(globalThis,'fetch', async ()=>{throw Error('offline')})
+  const dns = t.mock.method(https,'get', ()=>{throw Error('offline')})
   const send = t.mock.fn(async ()=>{throw Object.assign(Error('unknown after DATA'),{code:'ETIMEDOUT'})})
   const verify = t.mock.fn(async ()=>{throw Object.assign(Error('denied'),{code:'EAUTH'})})
   let transport
@@ -220,4 +221,34 @@ test('巡检命令在游客模式和未填配置下给出安全错误并退出',
     assert.match(result.stderr,new RegExp(hint))
     assert.doesNotMatch(result.stderr,/example\.test|test-only|007825/)
   }
+})
+
+test('--fresh 要求开启 auto，忽略已验证地址且不会覆盖，失败后原记录仍可用', t=>{
+  const dir=mkdtempSync(resolve(tmpdir(),'mahjong-fresh-'))
+  t.after(()=>rmSync(dir,{recursive:true,force:true}))
+  const file=resolve(dir,'smtp-address.json')
+  const saved=JSON.stringify({address:'1.1.1.1',verifiedAt:Date.now()})
+  writeFileSync(file,saved)
+  // Isolate the CLI from real network access, including a mistaken fallback.
+  const isolate=`import https from 'node:https'
+    import tls from 'node:tls'
+    import {syncBuiltinESMExports} from 'node:module'
+    https.get=()=>{throw Error('offline')}
+    tls.connect=()=>{throw Error('unexpected connection')}
+    syncBuiltinESMExports()`
+  const check=(address,flag='--fresh')=>spawnSync(process.execPath,[
+    '--import','data:text/javascript,'+encodeURIComponent(isolate),
+    'server/account/check-mail.js',flag
+  ],{env:{...linuxMail,MAHJONG_DATA_DIR:dir,SMTP_CONNECT_IP:address},encoding:'utf8'})
+  for (const address of ['',linuxMail.SMTP_CONNECT_IP]) {
+    const result=check(address)
+    assert.equal(result.status,1)
+    assert.match(result.stderr,/需要 SMTP_CONNECT_IP=auto/)
+  }
+  assert.match(check('auto','--frseh').stderr,/用法/)
+  const result=check('auto')
+  assert.equal(result.status,1)
+  assert.match(result.stderr,/自动解析失败.*忽略备用地址/)
+  assert.doesNotMatch(result.stdout+result.stderr,/1\.1\.1\.1|example\.test|test-only/)
+  assert.equal(readFileSync(file,'utf8'),saved)
 })

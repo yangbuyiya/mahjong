@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 在项目根目录执行 bash scripts/test-offline.sh release/mahjong-1.9.1-amd64.run
+# 在项目根目录执行 bash scripts/test-offline.sh release/mahjong-1.9.2-amd64.run
 set -euo pipefail
 
 if [[ $# != 1 || ! -f $1 || ! ${1##*/} =~ ^mahjong-(.+)-(amd64|arm64)\.run$ ]]; then

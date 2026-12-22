@@ -6,6 +6,8 @@ import { createMailResolver, isPublicAddress, MAIL_HOST } from './mail-dns.js'
 
 const hour = 3600000
 const maxAge = 7 * 24 * hour
+const maxAttempts = 8
+const handshakeTimeout = 3000
 const failure = code => Object.assign(new Error('SMTP 连接失败'),{code})
 
 // Direct connections omit SNI. Authenticate the original hostname as well as the CA chain.
@@ -50,8 +52,9 @@ export function addressHistory(directory, now = Date.now) {
   return {last, remember}
 }
 
-export function connectMail(address, timeout, dial = connect) {
+export function connectMail(address, timeout, signal, dial = connect) {
   return new Promise((resolve,reject) => {
+    signal?.throwIfAborted()
     const socket = dial({host:address,port:465,...directTls})
     const timer = setTimeout(() => fail('ETIMEDOUT'),timeout)
     function cleanup() {
@@ -59,6 +62,7 @@ export function connectMail(address, timeout, dial = connect) {
       socket.off('close',closed)
       socket.off('secureConnect',secured)
       socket.off('error',error)
+      signal?.removeEventListener('abort',cancel)
     }
     function fail(code) {
       cleanup()
@@ -69,6 +73,7 @@ export function connectMail(address, timeout, dial = connect) {
       fail(err.code === 'ETIMEDOUT' ? err.code : /CERT|TLS|SSL|ISSUER/.test(err.code) ? 'ETLS' : 'ESOCKET')
     }
     function closed() { fail('ESOCKET') }
+    function cancel() { fail('ECANCELED') }
     function secured() {
       if (!socket.authorized) return fail('ETLS')
       cleanup()
@@ -77,39 +82,71 @@ export function connectMail(address, timeout, dial = connect) {
     socket.once('error',error)
     socket.once('close',closed)
     socket.once('secureConnect',secured)
+    signal?.addEventListener('abort',cancel,{once:true})
   })
+}
+
+// Race TLS handshakes only. A second socket can already have finished in the
+// same turn, so dispose of it even if it missed the abort event.
+async function firstVerified(batch,open,timeout) {
+  const controller = new AbortController()
+  try {
+    return await Promise.any(batch.map(async ip=>{
+      const connection = await open(ip,timeout,controller.signal)
+      if (controller.signal.aborted) {
+        connection.destroy()
+        throw failure('ECANCELED')
+      }
+      controller.abort()
+      return {ip,connection}
+    }))
+  } catch (err) {
+    throw err.errors.find(error=>error?.code==='ETLS') ?? err.errors[0]
+  }
+}
+
+function* handshakeBatches(addresses,last,tried) {
+  const candidates = [...new Set(addresses)].filter(ip=>!tried.has(ip) && isPublicAddress(ip))
+  const preferred = candidates.indexOf(last)
+  // Avoid a second handshake on the common path. Otherwise try a pair of
+  // fresh answers first, then reserve a slot for a verified fallback.
+  if (preferred >= 0) yield candidates.splice(preferred,1)
+  else {
+    if (candidates.length) yield candidates.splice(0,2)
+    if (last && !tried.has(last) && isPublicAddress(last)) candidates.unshift(last)
+  }
+  // A long list of IPv4 records must not consume the entire time budget.
+  const v6 = candidates.findIndex(ip=>ip.includes(':'))
+  if (v6>1) candidates.splice(1,0,...candidates.splice(v6,1))
+  while (candidates.length) yield candidates.splice(0,2)
 }
 
 // Retry only here, before Nodemailer sees a socket. Authentication, SMTP
 // commands and delivery are performed exactly once by the transport.
 export function autoSocket(history, {lookup=createMailResolver(), open=connectMail, now=Date.now, selected} = {}) {
-  let preferred
   async function choose(start) {
     const tried = new Set()
     const remaining = () => start + 8500 - now()
     let lastError = failure('EDNS')
     for (const force of [false,true]) {
-      if (force && remaining() < 2500) break
+      if (force && remaining() < handshakeTimeout) break
       let addresses
       try { addresses = await lookup(force) }
       catch { addresses = [] }
-      const candidates = addresses.length ? [...addresses] : [history.last()]
-      // Only prioritize a previously successful IP while DNS still lists it.
-      if (addresses.includes(preferred)) candidates.unshift(preferred)
-      for (const ip of candidates) {
-        if (!ip || tried.has(ip) || !isPublicAddress(ip)) continue
-        tried.add(ip)
-        const timeout = Math.min(2600,remaining())
+      for (const pair of handshakeBatches(addresses,history?.last(),tried)) {
+        if (tried.size >= maxAttempts) throw lastError
+        const timeout = Math.min(handshakeTimeout,remaining())
         if (timeout <= 0) throw failure('ETIMEDOUT')
-        let connection
-        try { connection = await open(ip,timeout) }
+        const batch = pair.slice(0,maxAttempts-tried.size)
+        for (const ip of batch) tried.add(ip)
+        let result
+        try { result = await firstVerified(batch,open,timeout) }
         catch (err) { lastError = err; continue }
-        preferred = ip
-        history.remember(ip)
-        selected?.(addresses.length ? 'doh' : 'fallback')
-        return {connection,secured:true}
+        history?.remember(result.ip)
+        selected?.(addresses.includes(result.ip) ? 'doh' : 'fallback')
+        return {connection:result.connection,secured:true}
       }
-      if (!addresses.length) break
+      if (!addresses.length || tried.size >= maxAttempts) break
     }
     throw lastError
   }

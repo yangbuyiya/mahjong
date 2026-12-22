@@ -2,9 +2,9 @@
 
 **服务器已装 Docker，Nginx 跑在宿主机上，推荐用新版 `.run` 离线安装。** 游客模式只需上传安装包。启用邮箱登录和个人战绩时，在同一私有目录再放一份独立的 [`account.env`](../docs/deployment.md#开启邮箱登录和战绩)。安装包已包含游戏镜像和启动脚本，服务器无需下载源码、登录镜像仓库或安装 Node.js、Python、Compose。
 
-**升级到 1.9.1** 时，先[备份持久卷](../docs/deployment.md#备份和恢复)，另存旧包。原来使用 `/etc/mahjong/account.env` 的服务器，可在每次执行新版安装包前运行 `export MAHJONG_ACCOUNT_ENV=/etc/mahjong/account.env` 继续使用原文件，也可将配置迁到安装包旁。
+**升级到 1.9.2** 时，先[备份持久卷](../docs/deployment.md#备份和恢复)，另存旧包。原来使用 `/etc/mahjong/account.env` 的服务器，可在每次执行新版安装包前运行 `export MAHJONG_ACCOUNT_ENV=/etc/mahjong/account.env` 继续使用原文件，也可将配置迁到安装包旁。
 
-Linux DO 邮箱可选用 [`SMTP_CONNECT_IP=auto`](../docs/deployment.md#linux-do-邮箱直连)，仅适用于 `mail.linux.do`、端口 `465`、`SMTP_SSL=true`。原有的域名连接、固定 IP 和游客模式均可继续使用。若 Google 和 Cloudflare 的加密 DNS 均不可用，首次使用前可[通过手动巡检建立备用记录](../docs/deployment.md#手动建立备用记录)。
+Linux DO 邮箱可选用 [`SMTP_CONNECT_IP=auto`](../docs/deployment.md#linux-do-邮箱直连)，仅适用于 `mail.linux.do`、端口 `465`、`SMTP_SSL=true`。1.9.2 新增腾讯 DNSPod 和阿里云解析。升级后运行 `docker exec mahjong node server/account/check-mail.js --fresh` 可验证首次选址，忽略且不改动已有记录。普通巡检去掉 `--fresh`，可建立或使用备用记录。两种巡检均不发邮件。
 
 ## 最短部署流程
 
@@ -12,17 +12,17 @@ Linux DO 邮箱可选用 [`SMTP_CONNECT_IP=auto`](../docs/deployment.md#linux-do
 
    | 服务器输出 | 电脑上的打包命令 | 安装包 |
    | --- | --- | --- |
-   | `x86_64` | `.\deploy\pack.cmd` | `mahjong-1.9.1-amd64.run` |
-   | `aarch64` | `.\deploy\pack.cmd --arch arm64` | `mahjong-1.9.1-arm64.run` |
+   | `x86_64` | `.\deploy\pack.cmd` | `mahjong-1.9.2-amd64.run` |
+   | `aarch64` | `.\deploy\pack.cmd --arch arm64` | `mahjong-1.9.2-arm64.run` |
 
 2. **上传并启动**。将新版安装包上传到服务器的私有目录。已有同目录配置时，更新只需替换 `.run`。首次启用邮箱时，另行上传或创建 `account.env`，执行 `chmod 600 account.env`。在上传目录中使用有 Docker 权限的账号执行以下命令。下例是 x86_64，ARM 服务器把文件名中的 `amd64` 换成 `arm64`。
 
    ```bash
-   bash mahjong-1.9.1-amd64.run
+   bash mahjong-1.9.2-amd64.run
    curl -fsS http://127.0.0.1:13000/healthz
    ```
 
-   返回 `{"ok":true}` 表示服务已响应。安装前只想核对内嵌镜像是否完整，可以执行 `bash mahjong-1.9.1-amd64.run --check`，不会调用 Docker。
+   返回 `{"ok":true}` 表示服务已响应。安装前只想核对内嵌镜像是否完整，可以执行 `bash mahjong-1.9.2-amd64.run --check`，不会调用 Docker。
 
 3. **首次接入域名**。把 [nginx-location.conf](nginx-location.conf) 中的 `location /` 放进麻将独立域名的 HTTPS `server` 块，替换原来的同名段。保留自己的证书和域名，执行 `sudo nginx -t && sudo nginx -s reload`。手机关闭 Wi-Fi 后打开 `https://你的域名/`，创建房间并邀请异地朋友入桌。无需对公网开放 13000。
 
@@ -61,18 +61,18 @@ Linux DO 邮箱可选用 [`SMTP_CONNECT_IP=auto`](../docs/deployment.md#linux-do
 # 一次打两种架构
 .\deploy\pack.cmd --arch all
 
-# 仅用本机缓存打包 1.9.1
-.\deploy\pack.cmd 1.9.1 --offline
+# 仅用本机缓存打包 1.9.2
+.\deploy\pack.cmd 1.9.2 --offline
 ```
 
 默认版本取自 `package.json`。更新时保留上一份 `.run`，将新包上传并用 Bash 执行。**更新会清空内存中的牌局、排队和积分，请等空桌再操作。** 脚本遇到其他方式创建的同名 `mahjong` 容器会停止，不会替换它。
 
-回退前，先把 `account.env` 中的 `SMTP_CONNECT_IP=auto` 改为空值或已确认的固定 IP，再执行旧包。如果旧脚本不支持 `SMTP_CONNECT_IP`，请删除这一整行。必要时用 `MAHJONG_ACCOUNT_ENV` 显式指定配置文件的绝对路径。
+回退到 1.9.1 可保留原配置和数据卷，使用普通巡检。回退到更早版本时，先把 `account.env` 中的 `SMTP_CONNECT_IP=auto` 改为空值或已确认的固定 IP，再执行旧包。如果旧脚本不支持 `SMTP_CONNECT_IP`，请删除这一整行。必要时用 `MAHJONG_ACCOUNT_ENV` 显式指定配置文件的绝对路径。
 
 | `release/` 中的文件 | 如何使用 |
 | --- | --- |
 | `mahjong-版本-架构.run` | 推荐上传的单文件包，用 `bash` 执行。 |
-| `mahjong-amd64.tar.gz`、`mahjong-arm64.tar.gz` | 单独的 Docker 镜像。手动部署时按架构选一个，执行 `docker load -i mahjong-amd64.tar.gz` 后再执行 `bash run.sh --local 1.9.1`。版本须与打包时一致。 |
+| `mahjong-amd64.tar.gz`、`mahjong-arm64.tar.gz` | 单独的 Docker 镜像。手动部署时按架构选一个，执行 `docker load -i mahjong-amd64.tar.gz` 后再执行 `bash run.sh --local 1.9.2`。版本须与打包时一致。 |
 | `mahjong-images.sha256` | 对应上述镜像归档的 SHA-256 清单，供 `push.sh --archive` 校验。 |
 | `mahjong.zip`、`mahjong.tar.gz` | 另行发布的项目源码包。用于开发或 Compose 部署，不能交给 `docker load`。 |
 
