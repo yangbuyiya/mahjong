@@ -2,6 +2,18 @@
 
 Windows 上使用 Node.js 26.13.0、Chrome 和独立 WebSocket 会话验证。可由项目根目录执行 `npm test` 及 `npm run test:browser -- --screenshots` 复测。脚本用临时端口，浏览器验收需要 Chrome。
 
+## 1.9.3 牌局恢复和换端
+
+- `npm test` 通过 161 项。浏览器另用 `npm run test:bots` 确认真人补入、原桌续局、房主腾位和下一局四人开桌。`npm run test:voice` 验证了重连去重、一炮多响单次播报和过期不补播。
+- `bash scripts/test-offline.sh release/mahjong-1.9.3-amd64.run` 通过 9 项模拟安装检查，核对 linux/amd64、镜像层摘要、恢复模块及私有文件排除。未在 CentOS 上部署。首次升级先空桌备份，确认保留同一个卷。
+- `node --test test/recovery-crash.test.js` 启动独立游戏进程，强制结束后用同一个临时磁盘库重新启动。好友房已提交的换三张、匹配桌、人机练习已打出的牌和等待室设置都能恢复，暗牌不串座。旧出牌指令被拒，未成桌的排队回大厅。
+- `node --test test/recovery.test.js test/room-store.test.js` 使用可控时钟检查停服时剩余 8 秒，停机一分钟后仍有 8 秒。重启后三分钟仍在本局可接回。覆盖普通再掉线、主动托管、全桌离线、移交房主、换人、胡牌展示与局间重启。通过 SQLite 触发器模拟写入故障，验证接管失败保留原凭据，结算事务回滚后重试只入账一次。
+- 本机临时磁盘库一次实测，16 桌轮流写入 320 次独立事务，单次平均 0.52 毫秒，P95 为 0.96 毫秒，事件循环延迟 P95 为 1.65 毫秒。该测量不含网络或生产服务器负载。
+- `node --test test/account-seat.test.js` 用临时库重启服务后，新设备用账号登录即可恢复原手牌，旧凭据不能抢回。`npm run test:handoff` 用独立 Chrome 会话模拟电脑与横屏手机，双向登录接手，检查原端清屏、保持登录、倒计时、原选择和刷新不反抢。
+- `npm run test:account`、`test:series`、`test:round` 和 `test:browser` 通过。覆盖注册与找回、四局约局、二维码、战报、托管与原桌续局，账号测试用模拟邮箱。实体手机、生产卷和公网仍需按[验收清单](roadmap.md)检查。
+
+## 专项验收
+
 | 验收内容 | 结果 |
 | --- | --- |
 | 邮箱账号与个人战绩 | `npm run test:account` 以独立浏览器会话、临时 SQLite 和测试收件箱验证注册、找回、两端登录、对局入账、筛选、刷新和退出。`node --test test/account-history.test.js` 验证磁盘数据库重启、同名隔离、代打和翻页。`npm test` 另覆盖验证码用途、会话撤销及发信参数。自动化回归不发外部邮件。 |
@@ -64,7 +76,8 @@ Windows 上使用 Node.js 26.13.0、Chrome 和独立 WebSocket 会话验证。�
 - `npm test` 通过 135 项，包含 HTTPS DNS 双源、缓存过期、并发合并、非法地址、握手失败换址、备用记录超期、认证与投递失败不重复提交等场景。`npm run test:account` 在两种皮肤、五种视口下通过。
 - 临时数据库和空缓存启用 `SMTP_CONNECT_IP=auto`。本机借助现有 HTTPS 代理访问两家 DoH 服务，邮件通过 TLS 直接连接。桌面注册与横屏找回各投递一次，均获得 SMTP 250，两次共查询一轮 A 和 AAAA。测试只在内存中读取待发正文里的验证码。两次验证均成功，重复使用被拒绝，重置后旧密码与旧会话失效，新密码登录原账号。没有检查收件箱。
 - 空目录巡检通过在线解析完成认证。另一个进程在无法访问 DoH 时，读取同一目录中的备用记录并通过认证。两次巡检均未发送邮件。部署环境的网络和首次启动是否有备用地址仍须[在服务器上确认](deployment.md#linux-do-邮箱直连)。
-- `bash scripts/test-offline.sh release/mahjong-1.9.1-amd64.run` 通过 9 项模拟安装检查，含安装包同目录读取带 `auto` 的配置。复核了镜像摘要、架构、版本与发信模块，确认安装包未包含私有配置或地址缓存。尚未在生产服务器运行该版本。
+- `bash scripts/test-offline.sh release/mahjong-1.9.1-amd64.run` 通过 9 项模拟安装检查，含安装包同目录读取带 `auto` 的配置。复核了镜像摘要、架构、版本与发信模块，确认安装包未包含私有配置或地址缓存。
+- 据部署者提供的 CentOS 日志，1.9.1 已读取安装包同目录的配置并启动，健康检查、首页和 WebSocket 大厅通信通过。首次自动解析失败，临时指定地址后通过连接与认证，巡检未发送邮件。该结果仅对应 1.9.1。后续见[路线图与验收清单](roadmap.md)。
 
 ### 1.9.0 离线安装
 

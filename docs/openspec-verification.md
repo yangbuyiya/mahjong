@@ -1,5 +1,7 @@
 # OpenSpec 验证报告
 
+查看[截至 1.9.3 的路线图与待验收项](roadmap.md)。下文保留各版本当时的验证范围。
+
 ## 1.3.0 好友房机器人补位
 
 变更 [add-friend-room-bots](../openspec/changes/add-friend-room-bots/proposal.md) 采用 `spec-driven`。核对了[需求场景](../openspec/changes/add-friend-room-bots/specs/friend-room-bots/spec.md)、[技术设计](../openspec/changes/add-friend-room-bots/design.md)、[任务](../openspec/changes/add-friend-room-bots/tasks.md)和[验收记录](verification.md)。

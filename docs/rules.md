@@ -100,4 +100,4 @@
 
 ## 验证
 
-使用 Node.js 22 或更新版本，在项目根目录运行 `node --test test/game.test.js test/hunan.test.js test/table-guidance.test.js test/round-statement.test.js`。测试包含牌型、非法动作、吃碰杠优先级、抢补杠、一炮多响、红中癞子、鸟牌、听口、未见数、终局隐私和逐笔收付。自动对局包含四川 50 局、长沙和红中各 25 局，每一步检查牌张与积分守恒。
+使用 Node.js 22.13 或更新版本，在项目根目录运行 `node --test test/game.test.js test/hunan.test.js test/table-guidance.test.js test/round-statement.test.js`。测试包含牌型、非法动作、吃碰杠优先级、抢补杠、一炮多响、红中癞子、鸟牌、听口、未见数、终局隐私和逐笔收付。自动对局包含四川 50 局、长沙和红中各 25 局，每一步检查牌张与积分守恒。

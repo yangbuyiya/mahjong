@@ -66,8 +66,12 @@ def base_file(kind, expected, offline):
 
 def npm_command():
     # 在 Windows 上也检查 NVM 的其他版本，不修改系统的 Node 设置。
+    def supported(node):
+        version = subprocess.check_output([node, "-p", "process.versions.node"], text=True)
+        return tuple(map(int, version.split(".")[:2])) >= (22, 13)
+
     if os.name != "nt":
-        if int(subprocess.check_output(["node", "-p", "process.versions.node.split('.')[0]"])) >= 22:
+        if supported("node"):
             return ["npm"]
     else:
         node = shutil.which("node.exe")
@@ -77,9 +81,9 @@ def npm_command():
             candidates.extend(sorted(Path(nvm).glob("v*.*.*/node.exe"), reverse=True))
         for node in candidates:
             cli = node.parent / "node_modules/npm/bin/npm-cli.js"
-            if cli.is_file() and int(subprocess.check_output([node, "-p", "process.versions.node.split('.')[0]"])) >= 22:
+            if cli.is_file() and supported(node):
                 return [node, cli]
-    raise ValueError("需要带 npm 的 Node.js 22 或更高版本")
+    raise ValueError("需要带 npm 的 Node.js 22.13 或更高版本")
 
 
 def add(archive, name, data, uid=0):

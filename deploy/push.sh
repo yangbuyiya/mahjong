@@ -28,7 +28,7 @@ fi
 registry=${ALIYUN_REGISTRY:-registry.cn-hangzhou.aliyuncs.com}
 namespace=${NAMESPACE:-yby6}
 name=${IMAGE_NAME:-mahjong}
-tag=${tag:-${IMAGE_TAG:-1.9.2}}
+tag=${tag:-${IMAGE_TAG:-1.9.3}}
 platform=${DOCKER_PLATFORM:-linux/amd64}
 [[ "$registry" =~ ^[a-zA-Z0-9.-]+(:[0-9]+)?$ && "$namespace" =~ ^[a-z0-9][a-z0-9._-]*$ && "$name" =~ ^[a-z0-9][a-z0-9._-]*$ ]] || fail '仓库格式无效，域名不要带 https:// 或路径'
 [[ "$tag" =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$ ]] || fail '版本号格式错误'

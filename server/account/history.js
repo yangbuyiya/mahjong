@@ -50,14 +50,15 @@ export function createHistory(db) {
       const {seats,round,mode,series} = roster
       const players = results(seats,game)
       const detail = JSON.stringify({round,variant:game.variant,players,reason:game.reason || '',series})
-      db.exec('BEGIN IMMEDIATE')
+      // A savepoint works both standalone and inside the room transaction.
+      db.exec('SAVEPOINT save_history')
       try {
         for (const [seat,{uid}] of seats.entries()) {
           if (uid) insert.run(uid,event,endedAt,mode,seat,players[seat].score,Number(players[seat].hu==='zimo'),detail)
         }
-        db.exec('COMMIT')
+        db.exec('RELEASE save_history')
       } catch (err) {
-        db.exec('ROLLBACK')
+        db.exec('ROLLBACK TO save_history; RELEASE save_history')
         throw err
       }
     },

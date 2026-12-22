@@ -58,5 +58,5 @@
 ## 验收
 
 1. 在开发机执行 `npm test`、`node scripts/audio-settings-check.js`、`npm run test:voice`、`npm run test:interaction`。浏览器联测需 Chrome。加 `npm run test:interaction -- --screenshots` 可保留截图。
-2. 上线时前端和后端一起升级到同一版本，所有浏览器刷新页面。更新前等待空桌，避免重启清空未结束的牌局。
+2. 上线时前端和后端一起升级到同一版本，所有浏览器刷新页面。从 1.9.2 或更早版本升级前等待空桌，后续版本见[升级和牌局恢复](deployment.md#升级和牌局恢复)。
 3. 约四人从两个网络进入同桌。一人打牌，核对其余三人的声音和牌面。再发快捷语并指定一人扔鸡蛋，确认四端命中同一玩家。关闭语录和道具的设备仍应听见正常报牌。

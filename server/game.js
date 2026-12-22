@@ -330,7 +330,9 @@ export function act(g, seat, action) {
   }
   if (g.phase === 'exchange' || g.phase === 'lack') return opening(g, seat, action)
   if (g.phase === 'claim') {
-    g.players[seat].choice = { type, tile: action.tile }
+    // Only a chi needs a player-selected run. Keep unrelated client fields
+    // out of the private choice snapshot.
+    g.players[seat].choice = type==='chi' ? {type,tile:action.tile} : {type}
     return resolve(g)
   }
   move(g, seat, type, action.tile)

@@ -26,6 +26,8 @@
 
 临时有事可以开「托管」，回来再接手。打完一局，好友房里的真人都准备好就能原桌续局。朋友晚点到，房主可以在结算时点「等朋友」，腾出电脑的座位。
 
+**想换设备接着打？** 牌局中在手机或电脑上重新登录同一账号，会自动接回原座，另一端退回大厅并保持登录。游客请保留原标签页。
+
 **想跨设备看战绩？** 在开启账号服务的大厅点「账号」，用邮箱注册。电脑和手机登录同一账号后，点「[战绩](docs/screenshots/account-history.png)」可以看每局的牌友、胡法、分数和分类统计。游客仍能直接开玩，游客局只提供当桌结算和战报。
 
 ## 游戏画面
@@ -45,7 +47,7 @@
 
 ## 快速开始
 
-安装 **Node.js 22 或更高版本**，[下载源码](https://github.com/yangbuyiya/mahjong/archive/refs/heads/main.zip)并解压。Windows 用户可以直接双击 [`start.cmd`](start.cmd)。也可以在项目根目录运行以下命令。
+安装 **Node.js 22.13 或更高版本**，[下载源码](https://github.com/yangbuyiya/mahjong/archive/refs/heads/main.zip)并解压。Windows 用户可以直接双击 [`start.cmd`](start.cmd)。也可以在项目根目录运行以下命令。
 
 ```sh
 npm ci
@@ -56,7 +58,7 @@ npm start
 
 ## 项目与文档
 
-浏览器用 **Three.js** 绘制牌桌，无法使用 WebGL 时自动切换到 Canvas。**Node.js** 服务端负责发牌、判定和计分，通过 **WebSocket** 同步牌局。房间和当桌战报随服务重启清空。[启用邮箱登录和战绩](docs/deployment.md#开启邮箱登录和战绩)后，账号和个人战绩保存在 SQLite 中，部署时请保留数据卷。启用该功能需要 Node.js 22.13 或更新版本，项目镜像使用 Node.js 24。
+浏览器用 **Three.js** 绘制牌桌，无法使用 WebGL 时自动切换到 Canvas。**Node.js** 服务端负责发牌、判定和计分，通过 **WebSocket** 同步牌局。从 1.9.3 开始，SQLite 会保存好友房、已开局的匹配和练习。服务重启后，电脑会临时代打未回来的玩家，本局结束前都能接回。未成桌的匹配需重新排队。详见[升级和牌局恢复](docs/deployment.md#升级和牌局恢复)。[启用邮箱登录和战绩](docs/deployment.md#开启邮箱登录和战绩)后，账号和个人战绩也保存在同一个数据卷。
 
 [开房与重连](docs/getting-started.md) · [Docker 部署](deploy/README.md) · [通信协议](docs/protocol.md) · [按需加载](docs/loading-performance.md) · [测试与验收](docs/verification.md)
 

@@ -7,6 +7,7 @@ import { soundSettings } from './sound-settings.js'
 import { syncSkin } from './skin.js'
 import { interact, hearInteraction, clearInteractions } from './interactions.js'
 import { agreement, canConfigure, configureSeries, inviteBox, loadQr, loadReport } from './series/room.js'
+import { releaseSeat, resumeNotice } from './handoff.js'
 
 document.querySelectorAll('[data-icon]').forEach(el => el.outerHTML = icon(el.dataset.icon))
 audioButton()
@@ -43,7 +44,7 @@ function accountChanged() {
 }
 function connect() {
   clearTimeout(reconnect)
-  let initialSnapshot=true
+  let initialSnapshot=true, notice
   const ws = socket = new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/ws')
   socket.onopen = () => {
     if (ws!==socket) return
@@ -56,6 +57,7 @@ function connect() {
     const message = JSON.parse(event.data)
     switch (message.type) {
       case 'welcome':
+        notice = resumeNotice(message)
         if (user?.uid !== message.user?.uid) {
           $('#modal').close()
           $('#modal').replaceChildren()
@@ -79,6 +81,7 @@ function connect() {
         break
       case 'state':
         render(message,initialSnapshot)
+        if (initialSnapshot && notice && ['game','room'].includes(message.screen)) toast(notice)
         initialSnapshot=false
         hearTable(message)
         if(first && invitation && state.screen==='lobby') join(invitation)
@@ -107,6 +110,11 @@ function connect() {
       sessionStorage.removeItem('session')
       $('#lost').innerHTML='该座位已在另一页面打开 <button onclick="location.reload()">重新进入大厅</button>'
       return
+    }
+    if (e.code===4002) {
+      releaseSeat(render,user?.name ?? $('#name').textContent)
+      first=false
+      return connect()
     }
     if (e.code===4003) {
       $('#modal').close()

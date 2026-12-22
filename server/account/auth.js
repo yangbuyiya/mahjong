@@ -15,7 +15,7 @@ const fields = {
   logout: [],
 }
 
-export function createAuth({ db, sendCode, origin, onRevoke = () => {}, now = Date.now }) {
+export function createAuth({ db, sendCode, origin, onRevoke = () => {}, onLogin, now = Date.now }) {
   const allowed = originCheck(origin)
   const challenges = createChallenges(now, sendCode)
   const secure = origin?.startsWith('https:')
@@ -92,6 +92,7 @@ export function createAuth({ db, sendCode, origin, onRevoke = () => {}, now = Da
       throw err
     }
     for (const { key } of revoked) onRevoke(key)
+    if (user) onLogin?.(user.uid,digest(token))
     res.setHeader('Set-Cookie', cookieName + '=' + token + flags + '; Max-Age=' + (user ? sessionSeconds : 0))
     return { user }
   }

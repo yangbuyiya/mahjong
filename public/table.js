@@ -22,7 +22,7 @@ function seats(){
     const label=i===seat?'牌桌互动':'向'+esc(p.name)+'送道具'
     const host=i===state.hostSeat
     const computer=p.filler||state.mode==='practice'?'电脑':'代打'
-    const role=!p.online?'离线':p.bot?computer:p.trustee?'托管':seat===i?'我':''
+    const role=p.recovering?'托管':!p.online?'离线':p.bot?computer:p.trustee?'托管':seat===i?'我':''
     const highlight=g.win?.winners.includes(i)
     return `<button type="button" class="seat pos${(i-seat+4)%4} ${turn?'turn':''} ${highlight?'win-seat':''}" data-do="interact" data-seat="${i}" title="${label}" aria-label="${winds[i]}家 ${host?'房主':p.bot?computer:''}${esc(p.name)}，${label}">
       <span class="wind">${winds[i]}${i===0?'<em>庄</em>':''}</span>

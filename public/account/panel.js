@@ -27,7 +27,7 @@ function authFields(view) {
         <button type="button" data-account-code>发送验证码</button>
       </div></div>`}
   </div>
-  <div class="account-feedback" role="status" aria-live="polite"></div>
+  <div class="account-feedback" role="status" aria-live="polite">${login?'登录会自动接手该账号正在打的牌局。':''}</div>
   <div class="account-submit">
     <button class="jade" type="submit" data-account-submit>${actions[view]}</button>
     ${login ? viewButton('reset','忘记密码？') : ''}

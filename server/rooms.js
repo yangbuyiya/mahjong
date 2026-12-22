@@ -4,6 +4,8 @@ import { createGame, view, act, autoAction, resumeWin } from './game.js'
 import { createWinWindow } from './win-window.js'
 import { FriendSeries } from './series.js'
 import { captureSeats } from './account/history.js'
+import { SeatManager } from './session/seat-manager.js'
+import { active, releaseAbsent, restoreTables, storageFault } from './persistence/recovery.js'
 import { sayings } from '../public/sayings.js'
 
 const defaults = { exchange: 30000, lack: 30000, turn: 20000, claim: 10000, bot: 700, grace: 90000 }
@@ -34,7 +36,7 @@ function sameRound(room, msg) {
 }
 
 function autoAt(room, p) {
-  if (p.bot) return room.botAt
+  if (p.bot || p.recovering || room.unattended) return room.botAt
   if (p.trustee) return Math.max(room.botAt, p.trusteeAt)
   return Infinity
 }
@@ -52,20 +54,49 @@ function error(ws, message) {
 // A session owns one connection and at most one queue entry or room seat.
 // All commands run synchronously, so cancel and the fourth join have a single order.
 export class Rooms {
-  constructor(timings,accounts) {
+  constructor(timings,accounts,store) {
     this.accounts = accounts
+    this.store = store
     this.timing = { ...defaults, ...timings }
-    this.sessions = new Map()
+    this.seats = new SeatManager()
+    this.sessions = this.seats.sessions
     this.queues = ['sichuan', 'changsha', 'hongzhong'].map(variant => ({ variant, waiting: new Set() }))
     this.rooms = new Map()
+    restoreTables(this)
   }
 
   dispose() {
+    clearTimeout(this.retry)
     for (const p of this.sessions.values()) clearTimeout(p.expire)
     for (const room of this.rooms.values()) clearTimeout(room.timer)
     this.sessions.clear()
     this.rooms.clear()
     for (const queue of this.queues) queue.waiting.clear()
+  }
+
+  // Docker sends SIGTERM before removing a container. Freeze the remaining
+  // time even when nobody has made a choice since the start of this turn.
+  checkpoint() {
+    if (this.failed) throw new Error('牌局存储不可用')
+    const now = Date.now()
+    for (const room of this.rooms.values()) {
+      if (active(room)) this.store?.save(room,now)
+    }
+  }
+
+  expireLater(p) {
+    clearTimeout(p.expire)
+    p.expire = setTimeout(() => {
+      if (p.ws || this.sessions.get(p.tokenHash)!==p) return
+      // The last disconnected seat must not discard an unattended recovery
+      // before this hand is settled. Ordinary departures still relinquish it.
+      if (p.room?.unattended && active(p.room)) {
+        p.recovering = true
+        return
+      }
+      this.leave(p)
+      this.seats.forget(p)
+    }, this.timing.grace).unref()
   }
 
   attach(ws, lanUrl, enabled = false, user) {
@@ -76,6 +107,7 @@ export class Rooms {
     ws.on('error', () => ws.terminate())
     ws.on('message', (data, binary) => {
       if (ws.readyState !== WebSocket.OPEN) return
+      if (this.failed) return ws.close(1013,'storage unavailable')
       if (ws.accountKey && !this.accounts.auth.valid(ws.accountKey)) return ws.close(4003,'session expired')
       const now = Date.now()
       credit = Math.min(32, credit + (now - last) / 80) - 1
@@ -91,22 +123,25 @@ export class Rooms {
       if (!p) {
         if (msg?.type !== 'hello') return error(ws, '请先连接游戏')
         clearTimeout(helloTimeout)
-        p = this.sessions.get(msg.token)
-        // A seat token can resume a connection only under its original identity.
-        if (p && p.uid !== user?.uid) p = null
-        if (!p) {
-          const token = randomBytes(32).toString('hex')
-          p = { token, uid:user?.uid, name:user?.name || playerName(msg.name) || '牌友' + randomInt(1000, 10000), bot: false }
-          this.sessions.set(token, p)
-        }
+        const name = playerName(msg.name) || '牌友' + randomInt(1000, 10000)
+        const seat = this.seats.attach(ws,user,msg.token,name)
+        p = seat.player
         if (user && !p.room && !this.queueOf(p)) p.name = user.name
-        const old = p.ws
-        p.ws = ws
-        clearTimeout(p.expire)
-        old?.close(4001, 'session resumed')
-        send(ws, { type: 'welcome', token: p.token, lanUrl, ...(enabled && {accounts:true,user:user ?? null}) })
-        if (p.room) this.refresh(p.room)
-        else this.state(p)
+        const welcome = () => {
+          seat.old?.close(seat.handoff ? 4002 : 4001, 'session resumed')
+          send(ws, {type:'welcome',token:seat.token,lanUrl,
+            ...(seat.handoff && {handoff:true}), ...(seat.restored && {restored:true}),
+            ...(enabled && {accounts:true,user:user ?? null})})
+        }
+        if (p.room) {
+          this.refresh(p.room,welcome)
+          // A rolled-back handoff leaves the old credential valid. Let the
+          // previous client retry it instead of clearing its session.
+          if (this.failed) seat.old?.close(1011,'storage unavailable')
+        } else {
+          welcome()
+          this.state(p)
+        }
       } else if (p.ws === ws) {
         this.command(p, msg)
       }
@@ -114,14 +149,11 @@ export class Rooms {
     ws.on('close', () => {
       clearTimeout(helloTimeout)
       // A refreshed page can take over before the previous socket closes.
-      if (!p || p.ws !== ws || !this.sessions.has(p.token)) return
+      if (this.failed || !p || p.ws !== ws || this.sessions.get(p.tokenHash)!==p) return
       p.ws = null
       this.dequeue(p)
+      this.expireLater(p)
       if (p.room) this.refresh(p.room)
-      p.expire = setTimeout(() => {
-        this.leave(p)
-        this.sessions.delete(p.token)
-      }, this.timing.grace).unref()
     })
   }
 
@@ -135,7 +167,8 @@ export class Rooms {
     }
     const seat = room.players.indexOf(p)
     const players = room.players.map(m => ({
-      name: m.name, bot: m.bot, online: online(m), trustee: !!m.trustee, nextReady: !!m.nextReady,
+      name: m.name, bot: m.bot, online: online(m), trustee: !!(m.trustee || m.recovering), nextReady: !!m.nextReady,
+      ...(m.recovering && {recovering:true}),
       ...(m.filler && { filler: true }),
       ...(room.series && { memberId: m.memberId }),
     }))
@@ -188,6 +221,10 @@ export class Rooms {
         return this.interact(p, msg)
     }
     if (p.room || this.queueOf(p)) return error(ws, '请先离开当前牌桌或取消匹配')
+    if (p.uid && ['create','join','practice','match'].includes(msg?.type)) {
+      if (this.seats.occupied(p.uid,p)) return error(ws,'此账号已在房间内，重新登录可接手原座')
+      if (this.queues.some(q=>[...q.waiting].some(m=>m.uid===p.uid))) return error(ws,'此账号已在匹配中')
+    }
     switch (msg?.type) {
       case 'name': {
         const name = playerName(msg.name)
@@ -282,6 +319,7 @@ export class Rooms {
     const seat = room.players.indexOf(p)
     p.previousCode = room.code
     p.room = null
+    delete p.handoff
     p.trustee = p.nextReady = false
     if (room.game) room.players[seat] = { name: p.name, bot: true, memberId: p.memberId }
     else room.players.splice(seat, 1)
@@ -290,6 +328,8 @@ export class Rooms {
     if (room.host === p) room.host = null
     room.successors?.delete(p)
     if (room.players.every(m => m.bot)) {
+      try { this.store?.remove(room.code) }
+      catch { return storageFault(this) }
       clearTimeout(room.timer)
       this.rooms.delete(room.code)
     } else {
@@ -365,6 +405,7 @@ export class Rooms {
     if (msg.type === 'rematch' && room.mode !== 'match') return error(p.ws, '仅匹配桌可重新匹配')
     if (room.mode === 'practice' || msg.type === 'rematch') {
       this.leave(p)
+      if (this.failed) return
       return this.start(p, room.mode, room.variant)
     }
     if ('seat' in msg || (msg.ready !== undefined && typeof msg.ready !== 'boolean')) {
@@ -435,7 +476,13 @@ export class Rooms {
     this.refresh(room)
   }
 
-  refresh(room) {
+  refresh(room,beforeState) {
+    let closeAfter = false
+    room.unattended = !!room.recoveredHand && active(room) && !room.players.some(p=>!p.bot && online(p))
+    if (room.game?.phase === 'over') {
+      room.series?.settle(room.round,room.game)
+      closeAfter = releaseAbsent(room,this.seats,online)
+    }
     // Keep the host during reconnect grace. If everyone left behind is
     // offline, a new arrival must not jump ahead of those returning players.
     if (room.mode === 'private' && !room.host) {
@@ -444,7 +491,6 @@ export class Rooms {
       if (room.host) room.successors = null
     }
     if (room.game?.phase === 'over' && room.mode !== 'practice') {
-      room.series?.settle(room.round, room.game)
       this.continueTable(room)
     }
     if (!room.game && room.players.length === 4 && room.players.every(online)) {
@@ -454,6 +500,7 @@ export class Rooms {
     // A partial simultaneous decision, refresh or reconnect must not extend the window.
     if (g && g.step !== room.step) {
       if (room.step == null) {
+        room.handId = randomBytes(16).toString('hex')
         room.series?.begin(room.players)
         room.roster = captureSeats(room)
       }
@@ -465,14 +512,19 @@ export class Rooms {
       room.deadline = room.winWindow || g.phase === 'over' ? null : now + duration
       room.botAt = room.deadline === null ? null : now + this.timing.bot
       if (g.phase === 'over') {
-        try { this.accounts?.history.save(room.roster,g,room.id,now) }
-        catch {
-          console.error('保存战绩失败，请检查数据库可用性')
-          for (const p of room.players) if (p.uid) error(p.ws,'本局战绩保存失败，请先保存战报')
-        }
         for (const p of room.players) p.trustee = false
       }
     }
+    // A response to a discard or an opening choice can leave g.step unchanged.
+    // Persist it too, before acknowledging the state to any participant.
+    try { this.store?.save(room,Date.now(),closeAfter) }
+    catch { return storageFault(this) }
+    if (closeAfter) {
+      clearTimeout(room.timer)
+      this.rooms.delete(room.code)
+      return
+    }
+    beforeState?.()
     for (const p of room.players) if (p.ws) this.state(p)
     this.schedule(room)
   }

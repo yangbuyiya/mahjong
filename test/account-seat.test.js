@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict'
 import { once, on } from 'node:events'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { test } from 'node:test'
 import { WebSocket } from 'ws'
 import { createServer } from '../server/index.js'
@@ -9,10 +12,10 @@ const password = 'test-password'
 
 // Only the mailbox is stubbed. Both the browser cookie and the seat token are
 // obtained through the public HTTP and WebSocket endpoints.
-async function setup(t) {
+async function setup(t, dbPath = ':memory:', timings) {
   const mail = new Map()
-  const server = createServer({ accounts: {
-    dbPath: ':memory:',
+  const server = createServer({ timings, accounts: {
+    dbPath,
     async sendCode({ email, purpose, code }) { mail.set(email + purpose, code) },
   } })
   server.listen(0, '127.0.0.1')
@@ -20,10 +23,12 @@ async function setup(t) {
   const host = '127.0.0.1:' + server.address().port
   const site = 'http://' + host
   const sockets = []
-  t.after(async () => {
+  async function stop() {
+    if (!server.listening) return
     for (const ws of sockets) ws.terminate()
     await new Promise(resolve => server.close(resolve))
-  })
+  }
+  t.after(stop)
 
   async function post(action, body, cookie = '') {
     const res = await fetch(site + '/api/account/' + action, {
@@ -65,8 +70,42 @@ async function setup(t) {
     const welcome = await next('welcome')
     return { send, next, state, closed, welcome, token: welcome.token }
   }
-  return { post, verify, connect }
+  return { post, verify, connect, stop }
 }
+
+test('重启后手机仅靠新登录接回电脑的练习局，原浏览器凭据不能反抢', {timeout:15000}, async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'mahjong-seat-'))
+  const file = join(dir,'game.sqlite')
+  const launch = () => setup(t,file,{bot:30000,exchange:60000})
+  const email = 'restart@example.test'
+  let app
+  try {
+    app = await launch()
+    const account = await app.verify(email,'register')
+    const pc = await app.connect(account.cookie)
+    pc.send('practice')
+    const initial = await pc.state('game')
+    await app.stop()
+    app = await launch()
+    const session = await app.post('login',{email,password})
+    const mobile = await app.connect(session.cookie)
+    const restored = await mobile.state('game')
+    assert.equal(mobile.welcome.restored,true)
+    assert.equal(mobile.welcome.handoff,true)
+    assert.notEqual(mobile.token,pc.token)
+    assert.equal(restored.code,initial.code)
+    assert.notEqual(restored.id,initial.id)
+    assert.deepEqual(restored.game.hand,initial.game.hand)
+    assert.equal(restored.players[0].trustee,false)
+    const stale = await app.connect(account.cookie,pc.token)
+    await stale.state('lobby')
+    stale.send('practice')
+    assert.match((await stale.next('error')).message,/已在房间/)
+  } finally {
+    await app?.stop()
+    rmSync(dir,{recursive:true,force:true})
+  }
+})
 
 test('同名账号和游客不可互用座位，个人信息只发本人，同账号跨设备恢复原手牌', { timeout: 15000 }, async t => {
   const { verify, post, connect } = await setup(t)
@@ -110,12 +149,59 @@ test('同名账号和游客不可互用座位，个人信息只发本人，同�
   const anotherDevice = await post('login', { email: a.user.email, password })
   assert.notEqual(anotherDevice.cookie, a.cookie)
   const resumed = await connect(anotherDevice.cookie, host.token)
-  assert.equal(await host.closed, 4001)
-  assert.equal(resumed.token, host.token)
+  assert.equal(await host.closed, 4002)
+  assert.notEqual(resumed.token, host.token)
+  assert.equal(resumed.welcome.handoff,true)
   const restored = await resumed.state('game')
   assert.equal(restored.id, states[0].id)
   assert.equal(restored.seat, 0)
   assert.deepEqual(restored.game.hand, states[0].game.hand)
+  const old = await connect(a.cookie,host.token)
+  await old.state('lobby')
+  assert.equal(old.welcome.user.uid,a.user.uid)
+  old.send('practice')
+  assert.match((await old.next('error')).message,/账号已在房间/)
+  resumed.send('ping')
+  await resumed.next('pong')
+})
+
+test('无座位凭据的新登录自动接管，旧会话重连不反抢，账号不能跨玩法占两桌', {timeout:15000},async t=>{
+  const {verify,post,connect}=await setup(t)
+  const email='switch@example.test'
+  const first=await verify(email,'register')
+  const pc=await connect(first.cookie)
+  pc.send('practice')
+  const original=await pc.state('game')
+  const phoneLogin=await post('login',{email,password})
+  const phone=await connect(phoneLogin.cookie)
+  const hand=await phone.state('game')
+  assert.equal(await pc.closed,4002)
+  assert.equal(hand.id,original.id)
+  assert.equal(hand.deadline,original.deadline)
+  assert.deepEqual(hand.game.hand,original.game.hand)
+  assert.notEqual(phone.token,pc.token)
+  for (const cookie of [first.cookie,phoneLogin.cookie]) {
+    const stale=await connect(cookie,pc.token)
+    await stale.state('lobby')
+    for (const type of ['match','practice','create']) {
+      stale.send(type,{variant:'hongzhong'})
+      assert.match((await stale.next('error')).message,/账号已在房间/)
+    }
+  }
+  const refreshed=await connect(phoneLogin.cookie,phone.token)
+  assert.equal(await phone.closed,4001)
+  assert.equal(refreshed.token,phone.token)
+  assert.equal((await refreshed.state('game')).code,hand.code)
+  refreshed.send('leave',{screen:'game',code:hand.code,round:hand.round})
+  await refreshed.state('lobby')
+  const back=await connect((await post('login',{email,password})).cookie)
+  await back.state('lobby')
+  back.send('match',{variant:'sichuan'})
+  await back.state('queue')
+  refreshed.send('match',{variant:'changsha'})
+  assert.match((await refreshed.next('error')).message,/已在匹配/)
+  refreshed.send('create')
+  assert.match((await refreshed.next('error')).message,/已在匹配/)
 })
 
 test('退出只断开当前会话，找回密码断开该账号所有设备，失效 Cookie 不可凭座位重连', { timeout: 15000 }, async t => {

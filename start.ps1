@@ -31,12 +31,12 @@ function Find-MahjongNodeRuntime {
         $npmFile = Join-Path (Split-Path -Parent $file) 'node_modules\npm\bin\npm-cli.js'
         if ($NeedNpm -and -not (Test-Path -LiteralPath $npmFile -PathType Leaf)) { continue }
         $version = & $file --version
-        if ($version -match '^v(\d+)\.' -and [int]$Matches[1] -ge 22) {
+        if ($version -match '^v(\d+\.\d+\.\d+)$' -and [version]$Matches[1] -ge [version]'22.13.0') {
             Write-Host "使用 Node.js $version  $file"
             return $file
         }
     }
-    throw '需要 Node.js 22 或更高版本。请安装含 npm 的 Node.js 后重试。'
+    throw '牌局存档需要 Node.js 22.13 或更高版本。请安装含 npm 的 Node.js 后重试。'
 }
 
 $previousHost = $env:HOST

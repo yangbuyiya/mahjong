@@ -20,6 +20,31 @@ export class FriendSeries {
   #recordedRound = 0
   #seats = null
 
+  // Opening seats point at the running totals, including a departed player
+  // whose hand is now played by a stand-in. Persist the links by member id.
+  snapshot() {
+    return {
+      number:this.number, length:this.length, seconds:this.seconds, next:this.next,
+      counter:this.#counter, members:[...this.#members.values()], history:this.#history,
+      recordedRound:this.#recordedRound, seats:this.#seats?.map(m => m.id) ?? null,
+    }
+  }
+
+  static restore(data) {
+    const series = new FriendSeries()
+    series.number = data.number
+    series.length = data.length
+    series.seconds = data.seconds
+    series.next = data.next
+    series.#counter = data.counter
+    series.#members = new Map(data.members.map(m => [m.id,m]))
+    series.#history = data.history
+    series.#recordedRound = data.recordedRound
+    series.#seats = data.seats?.map(id => series.#members.get(id)) ?? null
+    if (series.#seats?.some(m => !m)) throw new Error('约局成员记录不完整')
+    return series
+  }
+
   get finished() {
     return this.#history.length === this.length
   }
