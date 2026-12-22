@@ -1,8 +1,16 @@
 // One drawing for each face, shared by the handheld tiles and the WebGL table.
-const cache = new Map()
+const classic={faces:new Map(),urls:[]}
+let spring
+// Registered only by the optional tile module, never fetched on the classic path.
+export function registerSpringTiles(art) {
+  spring={...art,faces:new Map(),urls:[]}
+}
+export function tileSkin() {
+  return document.body.dataset.skin==='spring' ? spring : undefined
+}
 export const suit = t => Math.floor(t/9)
 export const tileName = t => t===27?'红中':'一二三四五六七八九'[t%9]+'万筒条'[suit(t)]
-const red='#bb2821', blue='#14335b', green='#00734c'
+const inks={red:'#bb2821', blue:'#14335b', green:'#00734c'}
 const grids = [
   [],[[0,0]],[[0,-1],[0,1]],[[-1,-1],[0,0],[1,1]],
   [[-1,-1],[1,-1],[-1,1],[1,1]],
@@ -12,7 +20,7 @@ const grids = [
   [-1,-.33,.33,1].flatMap(y=>[[-1,y],[1,y]]),
   [-1,0,1].flatMap(y=>[[-1,y],[0,y],[1,y]])
 ]
-function coin(ctx,x,y,r,color) {
+function classicCoin(ctx,x,y,r,color) {
   for(const [scale,ink] of [[1,color],[.74,'#fff6dd'],[.65,color],[.36,'#ffefcc'],[.24,color]]) {
     ctx.beginPath()
     ctx.arc(x,y,r*scale,0,Math.PI*2)
@@ -20,7 +28,7 @@ function coin(ctx,x,y,r,color) {
     ctx.fill()
   }
 }
-function stalk(ctx,x,y,h,ink,tilt=0) {
+function classicStalk(ctx,x,y,h,ink,tilt=0) {
   ctx.save()
   ctx.translate(x,y)
   ctx.rotate(tilt)
@@ -39,7 +47,7 @@ function stalk(ctx,x,y,h,ink,tilt=0) {
   }
   ctx.restore()
 }
-function sparrow(c) {
+function sparrow(c,coin,{red,green,blue}) {
   // A little green peacock for one bamboo.
   c.lineWidth=6
   c.lineCap='round'
@@ -59,13 +67,17 @@ function sparrow(c) {
   c.strokeStyle='#fff2d5';c.beginPath();c.moveTo(-24,57);c.lineTo(4,35);c.stroke()
 }
 export function face(t) {
+  const art=tileSkin()
+  const {faces:cache,coin=classicCoin,stalk=classicStalk,palette=inks}=art||classic
+  const {red,green,blue}=palette
   if(cache.has(t)) return cache.get(t)
   const canvas=document.createElement('canvas')
   canvas.width=168;canvas.height=218
   const c=canvas.getContext('2d')
   c.translate(84,109)
   const n=t%9+1
-  if(t===27) {
+  if(art && (t===27 || suit(t)===0)) art.characters(c,t)
+  else if(t===27) {
     c.textAlign='center'
     c.textBaseline='middle'
     c.fillStyle=red
@@ -85,12 +97,12 @@ export function face(t) {
       coin(c,0,0,64,green)
       coin(c,0,0,34,red)
     } else {
-      const colors=['','',[green,blue],[blue,red,green],[blue,green,green,blue],[green,green,red,green,green],
+      const colors=['','',[green,blue],[blue,red,green],[blue,green,green,blue],art?[green,blue,red,blue,green]:[green,green,red,green,green],
         [green,green,red,red,red,red],[red,red,red,green,green,green,green],Array(8).fill(blue),[green,green,green,red,red,red,blue,blue,blue]]
       const r=[0,0,40,32,31,29,29,22,22,22][n]
       grids[n].forEach(([x,y],i)=>coin(c,x*(n===9?49:36),y*(n===2?46:n===4?42:n===8?72:60),r,colors[n][i]))
     }
-  } else if(n===1) sparrow(c)
+  } else if(n===1) sparrow(c,coin,palette)
   else {
     let layout=grids[n]
     if(n===3)layout=[[0,-1],[-1,1],[1,1]]
@@ -104,8 +116,8 @@ export function face(t) {
   cache.set(t,canvas)
   return canvas
 }
-const urls = []
 export function picture(t) {
+  const {urls}=tileSkin()||classic
   urls[t] ??= face(t).toDataURL()
   return urls[t]
 }

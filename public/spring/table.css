@@ -1,0 +1,372 @@
+/* 新春牌桌 1832 × 859。牌面宽度、控件和边距随横屏高度等比收缩。 */
+body[data-skin=spring][data-screen=game] {
+  --rim-gold: linear-gradient(#fff9ba,#ffbb49 12%,#a5601b 39%,#844510 72%,#e29d39 92%,#fff5a6) border-box;
+  --enamel: radial-gradient(ellipse at 50% 57%,#310000,#4d0102 70%,#851007) padding-box;
+  --bevel: inset 0 .08em .14em #ff654847,inset 0 -.09em .14em #ff654884,0 .07em #752100,0 .22em .38em #170000bd;
+  --hairline: clamp(1px,.115vw,3px);
+  --ink:#5a180d;
+  --jade:#a32710;
+  background:#3f0203
+}
+body[data-skin=spring][data-screen=game] #table {
+  color:#fff0be;
+  background:#520005 url(./table.webp) center/100% 100% no-repeat;
+  font-family:var(--serif)
+}
+body[data-skin=spring][data-screen=game] #table::before,body[data-skin=spring][data-screen=game] #table::after {content:none}
+body[data-skin=spring][data-screen=game] .round,
+body[data-skin=spring][data-screen=game] #match-info button,
+body[data-skin=spring][data-screen=game] #table .seat,
+body[data-skin=spring][data-screen=game] #table .hint,
+body[data-skin=spring][data-screen=game] #center {
+  border:var(--hairline) solid transparent;
+  background:var(--enamel),var(--rim-gold);
+  color:#ffe9a4;
+  box-shadow:var(--bevel);
+  text-shadow:0 .07em .1em #340000
+}
+body[data-skin=spring][data-screen=game] .round svg,body[data-skin=spring][data-screen=game] #match-info svg {
+  filter:drop-shadow(0 .06em .08em #1e0000)
+}
+body[data-skin=spring][data-screen=game] #match-info {
+  font-family:var(--serif);
+  font-weight:600;
+  color:#ffebbb;
+  letter-spacing:0
+}
+body[data-skin=spring][data-screen=game] #match-label {
+  background:linear-gradient(#600605,#380000 65%,#650807);
+  box-shadow:inset 0 0 0 1px #a42310,0 3px 6px #2200008f;
+  border-radius:2em;
+  text-shadow:0 .09em .1em #240000
+}
+body[data-skin=spring][data-screen=game] #match-info [data-do=trustee][aria-pressed=true] {
+  background:linear-gradient(#ffeaaa,#eda136) padding-box,var(--rim-gold);
+  color:#661909;
+  text-shadow:none
+}
+
+/* 座位、方位章和中央计时盘 */
+body[data-skin=spring][data-screen=game] #table .seat {
+  font-weight:600;
+  color:#ffeec0;
+  text-align:center
+}
+body[data-skin=spring][data-screen=game] #table .seat.turn {
+  border-color:#fff5a1;
+  box-shadow:var(--bevel),0 0 .58em #ffac21
+}
+body[data-skin=spring][data-screen=game] #table .wind {
+  flex:none;
+  color:#551a04;
+  border:var(--hairline) solid #903900;
+  background:linear-gradient(145deg,#fffbd9,#ffd87f 47%,#d88527);
+  box-shadow:inset 0 .065em .1em white,inset 0 -.12em .16em #af520c,
+    0 0 0 var(--hairline) #ffe088,0 .15em .22em #190000;
+  text-shadow:0 .04em #fff3a8
+}
+body[data-skin=spring][data-screen=game] #table .pos0 .wind {
+  background:center/cover url(./panda.webp);
+  box-shadow:0 0 0 var(--hairline) #ffda71;
+  place-items:end;
+  isolation:isolate;
+  color:#fff0bc;
+  text-shadow:0 1px 3px #450800,0 0 3px #450800
+}
+body[data-skin=spring][data-screen=game][data-region=hunan] #table .pos0 .wind {
+  background-image:url(./fox.webp)
+}
+body[data-skin=spring][data-screen=game] #table .pos0 .wind:has(em) {color:transparent;text-shadow:none}
+body[data-skin=spring][data-screen=game] #table .pos0 .wind:not(:has(em)) {font-size:.86em;line-height:1.05;width:3.15em}
+body[data-skin=spring][data-screen=game] #table .pos0 .wind:not(:has(em))::before {
+  content:"";
+  position:absolute;
+  inset:auto -.2em -.18em auto;
+  width:1.4em;
+  aspect-ratio:1;
+  z-index:-1;
+  border-radius:.35em;
+  background:linear-gradient(#991f0c,#630402);
+  box-shadow:0 0 0 var(--hairline) #fbb850
+}
+body[data-skin=spring][data-screen=game] #table .wind em {
+  color:#ffefbd;
+  border-radius:.42em;
+  background:linear-gradient(#da3216,#990600);
+  box-shadow:0 0 0 var(--hairline) #fbb850,0 2px 4px #25000080
+}
+body[data-skin=spring][data-screen=game] #table .person span {color:#ffebc3}
+body[data-skin=spring][data-screen=game] #table .pos0 .player-role:not(.auto-label) {display:none}
+body[data-skin=spring][data-screen=game] #table .person strong {font-weight:650}
+body[data-skin=spring][data-screen=game] #table .seat small {
+  background:linear-gradient(#ffe699,#f8aa41);
+  color:#5c1b00;
+  text-shadow:none
+}
+body[data-skin=spring][data-screen=game] #center {
+  background:radial-gradient(ellipse,#3e0000,#2b0000 76%,#a12309) padding-box,var(--rim-gold);
+  box-shadow:inset 0 0 0 var(--hairline) #9a480e,0 .4dvh #894311,0 1dvh 1.6dvh #200000bf
+}
+body[data-skin=spring][data-screen=game] .dial {
+  color:#ffdf98;
+  border:var(--hairline) solid #ffd87e;
+  font-weight:700;
+  line-height:1.15
+}
+body[data-skin=spring][data-screen=game] .dial strong {font:700 2.39em/1.07 "Noto Serif SC","Times New Roman",serif;color:#ffe3a2;transform:translateY(-.04em)}
+body[data-skin=spring][data-screen=game] .dial::before,body[data-skin=spring][data-screen=game] .dial::after {
+  content:"";
+  width:1.35em;
+  height:.47em;
+  position:absolute;
+  top:5%;
+  background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 27 10'%3E%3Cpath stroke='%23ffd674' fill='none' d='M1 4Q5 9 11 5Q13 3 14 3Q19 9 26 4M7 5Q8 0 17 1Q20 1 20 4Q17 8 16 5'/%3E%3C/svg%3E") center/contain no-repeat
+}
+body[data-skin=spring][data-screen=game] .dial::after {top:auto;bottom:5%;transform:rotate(180deg)}
+body[data-skin=spring][data-screen=game] .dial .soon {color:#ff9066}
+body[data-skin=spring][data-screen=game] #recent img {
+  background:linear-gradient(#fff9e9,#f0d5aa);
+  box-shadow:0 2px #f2a534,0 5px #9a0a02,0 6px 9px #28000088
+}
+
+/* 纵向侧棱和面漆分层。牌底、描金和牌面独立于牌值贴图。 */
+body[data-skin=spring][data-screen=game] #hand .tile {
+  transform:none;
+  background:none;
+  box-shadow:none;
+  isolation:isolate;
+  border-radius:12% / 9%
+}
+body[data-skin=spring][data-screen=game] #hand .tile::before {
+  content:"";
+  position:absolute;
+  inset:.2em .005em -.22em;
+  border-radius:inherit;
+  z-index:-1;
+  background:
+    linear-gradient(90deg,#2600008a,transparent 6%,#ffffcb40 10%,transparent 15% 85%,#ffd0942b 94%,#270000bb),
+    linear-gradient(#fae6c6 81%,#d4ac7d 86%,#b6834a 90%,#ffd870 90.8%,#db780b 91.5%,#a30b01 92%,#5b0200 98%,#410001);
+  box-shadow:0 .12em .17em #170000b3
+}
+body[data-skin=spring][data-screen=game] #hand .tile img {
+  border-radius:inherit;
+  background:linear-gradient(152deg,#fff8e7,#f5e6cb 46%,#ead0a8);
+  box-shadow:inset 0 .025em .012em #fffefa,inset .025em .04em .045em #fffce6,
+    inset -.018em -.018em .04em #965e235c,inset .012em -.012em .022em #ddb781
+}
+body[data-skin=spring][data-screen=game] #hand .tile.up {
+  z-index:1;
+  translate:0 -10%;
+  outline:none
+}
+body[data-skin=spring][data-screen=game] #hand .tile.up img {
+  background:linear-gradient(#fff4bb,#ffcf6a);
+  box-shadow:inset 0 0 .12em .045em #fffdc5,inset 0 0 0 .03em white,
+    0 0 0 .02em #fff,0 0 .055em .04em #ffda36,0 0 .25em .09em #ff7600
+}
+body[data-skin=spring][data-screen=game] #hand .tile.up::after {
+  content:"";
+  position:absolute;
+  width:.24em;
+  aspect-ratio:1;
+  top:-.24em;
+  right:4%;
+  background:radial-gradient(white 8%,#fff9ac 13%,#ff9700 38%,transparent 70%);
+  clip-path:polygon(50% 0,57% 40%,100% 50%,57% 58%,50% 100%,43% 58%,0 50%,43% 40%);
+  pointer-events:none
+}
+body[data-skin=spring][data-screen=game] #hand .tile.up:focus-visible {outline:2px solid #fff4ac;outline-offset:.05em}
+
+/* 行动区 */
+body[data-skin=spring][data-screen=game] #table .hint {letter-spacing:.03em;font-weight:600;color:#ffedb5}
+body[data-skin=spring][data-screen=game] #table .act {
+  border:var(--hairline) solid #dca352;
+  background:linear-gradient(#fff5d8,#d9bf82 85%,#e9d6a2);
+  box-shadow:inset 0 0 0 .075em #fff3ca,inset 0 .2em .1em white,
+    0 .1em #b28645,0 .18em #703204,0 .3em .45em #130000c9;
+  font-weight:700;
+  color:#12412b;
+  text-shadow:0 .05em .09em #ffefb1;
+  white-space:nowrap
+}
+body[data-skin=spring][data-screen=game] #table .act.gold {
+  color:#631504;
+  border-color:#ffe292;
+  background:linear-gradient(#ffe385,#f4a120 72%,#ffbd39);
+  box-shadow:inset 0 0 .17em .055em #fff3b5,inset 0 .12em white,
+    0 .08em #d26a0f,0 .13em #ffad1d,0 .2em #813100,0 .26em .4em #1d0000c9
+}
+body[data-skin=spring][data-screen=game] #table .act.red {
+  background:linear-gradient(#e43a14,#ac1002);
+  color:#fff2b8;
+  text-shadow:0 .08em #7a1000
+}
+body[data-skin=spring][data-screen=game] #notice,body[data-skin=spring][data-screen=game] #lost {background:#550300ed;color:#fff0bf;box-shadow:0 0 0 1px #dc944a,0 4px 20px #18000080}
+body[data-skin=spring][data-screen=game] #results:not(:empty) {background:#220000b3}
+body[data-skin=spring][data-screen=game] #results .panel {
+  background:linear-gradient(145deg,#fffae6,#ffe2be);
+  box-shadow:inset 0 0 0 4px #fff5ca,inset 0 0 0 6px #c99049,0 0 0 4px #9e1c05,0 1em 2em #28000077
+}
+body[data-skin=spring][data-screen=game] #results .rank.me {color:#b41d07}
+body[data-skin=spring][data-screen=game] #results .jade {--rim:#772000;background:linear-gradient(#cf3819,#8b0802)}
+body[data-skin=spring][data-screen=game] #results .ivory {background:linear-gradient(#fffcdd,#efd092);color:#712a0a}
+body[data-skin=spring][data-screen=game] #results :is(p,.next-status) {color:#79401c}
+
+@media(min-aspect-ratio:1.1) {
+  body[data-skin=spring][data-screen=game] {
+    --round-size:clamp(30px,min(3.58vw,7.62dvh),84px);
+    --header-left:max(3.75vw,env(safe-area-inset-left));
+    --header-top:max(1.75dvh,env(safe-area-inset-top));
+    --rail:28.55dvh
+  }
+  body[data-skin=spring][data-screen=game] header {left:var(--header-left);top:var(--header-top);right:max(3.36vw,env(safe-area-inset-right))}
+  body[data-skin=spring][data-screen=game] header .tools {gap:clamp(4px,min(.84vw,1.77dvh),18px)}
+  body[data-skin=spring][data-screen=game] header .round {width:var(--round-size);height:var(--round-size);font-size:calc(var(--round-size)*.45)}
+  body[data-skin=spring][data-screen=game] #match-info {
+    top:var(--header-top);
+    left:calc(var(--header-left) + var(--round-size) - .2em);
+    height:var(--round-size);
+    gap:.68em;
+    font-size:clamp(11px,min(1.42vw,2.94dvh),32px)
+  }
+  body[data-skin=spring][data-screen=game] #match-label {
+    padding:0 .68em;
+    margin-right:-.6em;
+    line-height:2.36em;
+    white-space:nowrap;
+    text-overflow:ellipsis;
+    overflow:hidden;
+    max-width:17vw
+  }
+  body[data-skin=spring][data-screen=game] #match-info [data-do=trustee] {min-height:2.22em;padding:0 .58em}
+  body[data-skin=spring][data-screen=game] #board {left:0;width:100%;top:10%;height:55%}
+  body[data-skin=spring][data-screen=game] #center {top:37.5%;width:min(7.6vw,16dvh)}
+  body[data-skin=spring][data-screen=game] .dial {font-size:min(1.11vw,2.34dvh)}
+  body[data-skin=spring][data-screen=game] #recent:not(:empty) {bottom:var(--rail);font-size:clamp(11px,2dvh,22px)}
+
+  body[data-skin=spring][data-screen=game] #table .seat {font-size:clamp(10px,min(1.4vw,2.94dvh),32px);gap:.36em}
+  body[data-skin=spring][data-screen=game] #table .person {line-height:1.19;gap:.11em}
+  body[data-skin=spring][data-screen=game] #table .person strong {max-width:6em}
+  body[data-skin=spring][data-screen=game] #table .wind {width:1.86em;font-size:1.34em}
+  body[data-skin=spring][data-screen=game] #table .host-name::before {
+    position:absolute;
+    top:-.75em;right:-.7em;
+    text-shadow:none
+  }
+  body[data-skin=spring][data-screen=game] #table :is(.pos1,.pos3) {
+    top:36.5%;
+    padding:.28em .45em .46em;
+    gap:.32em;
+    min-width:5.4em;
+    min-height:5.92em;
+    border-radius:1.06em
+  }
+  body[data-skin=spring][data-screen=game] .pos1 {right:max(2.56vw,env(safe-area-inset-right))}
+  body[data-skin=spring][data-screen=game] .pos3 {left:max(2.56vw,env(safe-area-inset-left))}
+  body[data-skin=spring][data-screen=game] #table .pos2 {
+    top:1.36%;
+    padding:.23em .68em .23em .27em;
+    min-width:8em;
+    min-height:3.08em;
+    border-radius:1.36em;
+    justify-content:flex-start
+  }
+  body[data-skin=spring][data-screen=game] #table .pos2 .person {flex:1}
+  body[data-skin=spring][data-screen=game] #table .pos2 small {left:100%;top:50%;transform:translate(3px,-50%)}
+  body[data-skin=spring][data-screen=game] #table .pos0 {
+    font-size:clamp(11px,min(1.55vw,3.28dvh),32px);
+    bottom:28%;
+    left:max(2.15vw,env(safe-area-inset-left));
+    padding:.18em .5em .18em .2em;
+    gap:.53em;
+    border-radius:1.52em 1em 1em 1.52em;
+    min-width:10em;
+    min-height:3.2em;
+    transform:none
+  }
+  body[data-skin=spring][data-screen=game] #table .pos0 .wind {width:2.02em}
+  body[data-skin=spring][data-screen=game] #table .pos0 .person {flex:1}
+  body[data-skin=spring][data-screen=game] #table .pos0 .person strong {max-width:5.8em}
+  body[data-skin=spring][data-screen=game] #table .pos0 small {top:auto;bottom:95%;transform:translateX(-50%)}
+  body[data-skin=spring][data-screen=game] #table .pos0 .host-name::before {top:-1.05em}
+  body[data-skin=spring][data-screen=game] #table .pos0 .chat-icon {font-size:.77em;padding-left:.7em;border-color:#d29b4b}
+  body[data-skin=spring][data-screen=game] #table {--card:min(6.45vw,11.35dvh)}
+  body[data-skin=spring][data-screen=game] #hand .tile.up img {height:103%;transform:translateY(-3%)}
+  body[data-skin=spring][data-screen=game] #hand {
+    bottom:calc(max(6.55dvh,env(safe-area-inset-bottom)) + var(--card)*.22);
+    height:calc(var(--card)*1.33);
+    gap:calc(var(--card)*.018)
+  }
+  body[data-skin=spring][data-screen=game] #controls {
+    bottom:var(--rail);
+    padding:0;
+    gap:.71em;
+    flex-direction:row;
+    font-size:clamp(12px,min(1.6vw,3.4dvh),34px)
+  }
+  body[data-skin=spring][data-screen=game] #table .hint {padding:.4em 1.29em;white-space:nowrap;line-height:1.2}
+  body[data-skin=spring][data-screen=game] #table .actions {gap:.61em}
+  body[data-skin=spring][data-screen=game] #table .act {padding:0 1.38em;min-height:2.5em}
+  body[data-skin=spring][data-screen=game] #table .act.gold {font-size:1.08em;min-height:2.32em;padding:0 .74em}
+  body[data-skin=spring][data-screen=game] #table [data-do=hint] {position:relative}
+  body[data-skin=spring][data-screen=game] #table [data-do=hint]::before,body[data-skin=spring][data-screen=game] #table [data-do=hint]::after {
+    content:"";
+    position:absolute;
+    left:.22em;bottom:.22em;
+    width:1.34em;height:1.34em;
+    background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Cpath d='M1 1Q0 40 39 39 M1 7A6 6 0 1 1 9 13Q4 11 9 8 M7 20Q21 12 20 23Q17 28 14 24 M17 28Q32 18 33 33Q31 37 26 33' fill='none' stroke='%23fff8d1' stroke-width='1.6'/%3E%3C/svg%3E") center/cover;
+    filter:drop-shadow(0 1px 0 #a37730);
+    opacity:.75
+  }
+  body[data-skin=spring][data-screen=game] #table [data-do=hint]::after {left:auto;right:.22em;transform:scaleX(-1)}
+  body[data-skin=spring][data-screen=game] #controls:has(.act:nth-child(3)) {font-size:clamp(11px,min(1.4vw,3dvh),30px)}
+  body[data-skin=spring][data-screen=game] #controls:has(.act:nth-child(3)) .act {padding:0 .82em}
+}
+@media(min-aspect-ratio:1.1) and (max-width:850px) {
+  body[data-skin=spring][data-screen=game] #match-info {gap:.45em}
+  body[data-skin=spring][data-screen=game] #match-label {max-width:16vw;padding:0 .8em;margin-right:-.42em}
+  body[data-skin=spring][data-screen=game] #table .pos2 {min-width:6.3em}
+  body[data-skin=spring][data-screen=game] #table .pos2 .person strong {max-width:4em}
+  body[data-skin=spring][data-screen=game] #table .pos0 {min-width:9em;gap:.42em}
+  body[data-skin=spring][data-screen=game] #table .pos0 .person strong {max-width:4.4em}
+  body[data-skin=spring][data-screen=game] #table .act {padding:0 1em}
+  body[data-skin=spring][data-screen=game] #table .act.gold {padding:0 .98em}
+  body[data-skin=spring][data-screen=game] #table .hint {padding-inline:.91em}
+}
+@media(min-aspect-ratio:1.1) and (max-width:680px) {
+  body[data-skin=spring][data-screen=game] #match-info [data-do=trustee] {padding:0 .49em}
+  body[data-skin=spring][data-screen=game] #table .pos2 small {left:auto;right:calc(100% + 2px);transform:translateY(-50%)}
+  body[data-skin=spring][data-screen=game] #table .pos2 .wind {font-size:1.14em}
+  body[data-skin=spring][data-screen=game] #table .pos2 .person {line-height:1.05}
+  body[data-skin=spring][data-screen=game] #table .pos0 {min-width:0;gap:.35em}
+  body[data-skin=spring][data-screen=game] #table .pos0 .person strong {max-width:3.6em}
+  body[data-skin=spring][data-screen=game] #table .pos0 .wind {font-size:1.22em}
+  body[data-skin=spring][data-screen=game] #table .pos0 .wind:not(:has(em)) {width:2.86em}
+  body[data-skin=spring][data-screen=game] #controls {gap:.4em}
+  body[data-skin=spring][data-screen=game] #controls:has(.act:nth-child(3)) .act {padding:0 .59em}
+  body[data-skin=spring][data-screen=game] #controls:has(.act:nth-child(4)) {padding-left:10vw}
+  body[data-skin=spring][data-screen=game] #controls:has(.act:nth-child(4)) .hint {padding-inline:.55em;font-size:10px}
+}
+
+@media(max-aspect-ratio:1.1) {
+  body[data-skin=spring][data-screen=game] #match-label {padding:.35em}
+  body[data-skin=spring][data-screen=game] #table .dial {font-size:min(1.5dvh,2.4vw)}
+  body[data-skin=spring][data-screen=game] #table .pos0 .wind:not(:has(em)) {width:2.86em}
+  body[data-skin=spring][data-screen=game] #table .pos2 small {transform:translate(-50%,2px)}
+}
+@media(max-width:470px) and (orientation:portrait) {
+  body[data-skin=spring][data-screen=game] header .round {font-size:min(3.5vw,15px)}
+  body[data-skin=spring][data-screen=game] header .tools {gap:.85vw}
+  body[data-skin=spring][data-screen=game] #match-info {left:calc(2vw + min(8.25vw,35px) + 2px);height:min(8.25vw,35px)}
+  body[data-skin=spring][data-screen=game] #match-info #match-label {max-width:13.5vw;padding:.32em .18em}
+  body[data-skin=spring][data-screen=game] #match-info:not(:has([aria-pressed=true])) #match-label {display:block}
+  body[data-skin=spring][data-screen=game] #table .pos0 {gap:.3em}
+  body[data-skin=spring][data-screen=game] #hand {bottom:3.4dvh}
+  body[data-skin=spring][data-screen=game] #controls {bottom:calc(5.6dvh + var(--card)*2.91)}
+}
+
+/* 狭屏兼容一手同时出现多个杠、出牌和自摸。 */
+@media(max-width:680px) {
+  body[data-skin=spring][data-screen=game] #controls .actions:has(.act:nth-child(4)) {gap:.35em}
+  body[data-skin=spring][data-screen=game] #controls .actions:has(.act:nth-child(4)) .act {padding-inline:.35em}
+}

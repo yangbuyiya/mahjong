@@ -60,3 +60,57 @@
   header .round,body[data-screen=game] header .round {font-size:12.5px}
   #match-info #match-label {display:none}
 }
+/* Avoid starting a classic backdrop while restoring the saved skin. */
+body[data-skin-boot] :is(.landscape,.profile .face.panda) {background-image:none!important}
+body[data-skin-boot] h1 img {visibility:hidden}
+body[data-skin-boot] h1:before {content:attr(aria-label);position:absolute}
+#modal:has(.sound-settings) h2 {display:flex;justify-content:center;gap:1.5em;padding-right:14px}
+[data-settings-tab] {position:relative;color:#755c42;font-size:clamp(15px,4vw,19px);line-height:1.45}
+[data-settings-tab][aria-pressed=true] {color:var(--jade)}
+[data-settings-tab][aria-pressed=true]:after {
+  content:"";position:absolute;bottom:-3px;width:70%;height:2px;background:currentColor;border-radius:2px
+}
+.skin-options {display:flex;justify-content:center;gap:12px;margin-top:20px}
+.skin-options button {
+  --hue:#045846;--tone:#1d957b;position:relative;flex:1;max-width:200px;flex-direction:column;
+  background:#fffae9;border:1px solid #bc9558;color:var(--hue);border-radius:15px;
+  padding:5px 5px 12px;gap:10px;font:700 17px var(--serif)
+}
+.skin-options [data-skin-choice=spring] {--hue:#871009;--tone:#d74223}
+.skin-options [aria-pressed=true] {outline:2px solid var(--hue);outline-offset:1px}
+.skin-options [aria-pressed=true]:after {
+  position:absolute;content:"✓";right:10px;top:10px;background:#ffedbc;border-radius:50%;
+  width:21px;color:var(--hue);font:700 15px/21px sans-serif
+}
+.skin-options span {
+  width:100%;height:clamp(68px,25dvh,125px);display:grid;place-items:center;border-radius:11px;
+  background:radial-gradient(ellipse at 50% 10%,var(--tone),var(--hue) 90%);
+  color:transparent;font-size:0
+}
+.skin-options span:before {
+  content:"萬";border-radius:13%;background:linear-gradient(155deg,#fffef0,#f4d59c);
+  color:#a91408;font:bold clamp(27px,10dvh,46px)/1.5 KaiTi,var(--serif);width:1.2em;
+  box-shadow:0 2px #f4bf60,0 6px #079675,0 8px #024938,0 12px 10px #14050070,inset 0 1px white;
+  transform:rotate(-10deg) translateY(-4px)
+}
+.skin-options [data-skin-choice=spring] span:before {
+  content:"福";background:linear-gradient(155deg,#eb4422,#8a0000);color:#ffdf80;
+  box-shadow:0 2px #ffcc67,0 7px #ebcd9a,0 11px 10px #14050070,inset 0 0 0 2px #ffc965;
+  text-shadow:0 2px #691304
+}
+.skin-settings p {margin:12px 0 0;font-size:14px}
+.skin-options button:focus-visible {outline:3px solid #e4a338;outline-offset:3px}
+[data-skin-detail] {margin-top:6px;color:#94361b;font-size:14px;padding:5px 10px}
+[data-skin-detail] svg {width:1em}
+#skin-detail {padding:0;border:0;width:fit-content;max-width:96vw;max-height:96dvh;background:#3e0604;border-radius:12px}
+#skin-detail::backdrop {background:#180401cd}
+#skin-detail button {display:block;position:relative;transform:none;filter:none}
+#skin-detail img {display:block;width:min(1672px,96vw,170dvh);aspect-ratio:1672/941}
+#skin-detail svg {position:absolute;right:10px;top:10px;width:34px;height:34px;padding:5px;background:#300603bb;border-radius:50%;color:#ffe5ac}
+@media(max-height:480px) {
+  #modal:has(.sound-settings) h2 {margin-bottom:9px}
+  [data-settings-tab] {font-size:15px}
+  .skin-options {margin-top:14px}
+  .skin-options button {padding-bottom:7px;gap:6px;font-size:15px}
+  .skin-settings p {margin-top:8px}
+}

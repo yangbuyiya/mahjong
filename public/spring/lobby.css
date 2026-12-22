@@ -1,0 +1,169 @@
+/* Source artwork is in 1844 × 853 coordinates. Keep the menu independent of
+   the scenery so it can move or scale without stretching its lettering. */
+body[data-skin=spring]:not([data-screen=game]) {
+  --scene:url(./sichuan.webp);
+  --art:url(./sichuan-menu.webp);
+  --paper-color:#fff0df;
+  --u:min(100vw / 1700,100dvh / 853);
+  --ink:#092e23;--jade:#8b2316;
+  background:var(--paper-color)
+}
+body[data-skin=spring][data-art-region=hunan]:not([data-screen=game]) {
+  --scene:url(./hunan.webp);
+  --art:url(./hunan-menu.webp);
+  --paper-color:#ffe5dc;
+}
+body[data-skin=spring]:not([data-screen=game]) .landscape {
+  z-index:0;pointer-events:none;height:100dvh;
+  background:var(--scene) 43% center / clamp(100vw,216.18dvh,118vw) 100% no-repeat
+}
+/* Reuse the full-resolution character from the atlas. The top strip is
+   deliberately clear so the toolbar can reflow, e.g. without fullscreen. */
+@supports (mask-composite:intersect) {
+  body[data-skin=spring][data-screen=lobby] .landscape:before {
+    content:"";position:absolute;inset:0;
+    background:inherit;background-image:var(--art);
+    mask-image:linear-gradient(90deg,transparent 40%,#000 44%),linear-gradient(transparent 12%,#000 14%);
+    mask-composite:intersect
+  }
+}
+body[data-skin=spring] #lobby {
+  position:relative;overflow:hidden;justify-content:normal;align-items:center;padding:0
+}
+body[data-skin=spring] .menu {
+  position:absolute;left:max(21.6vw,calc(380 * var(--u) + env(safe-area-inset-left)));
+  width:calc(660 * var(--u));height:calc(853 * var(--u));
+  margin:0;transform:translateX(-50%);animation:none
+}
+body[data-skin=spring] .menu :is(h1,button) {
+  position:absolute;left:calc((var(--x) - 68) * var(--u));top:calc(var(--y) * var(--u));
+  width:calc(var(--w) * var(--u));height:calc(var(--h) * var(--u));
+  margin:0;padding:0;min-height:0;border:0;box-shadow:none;background:none;
+  font-size:0;text-shadow:none
+}
+body[data-skin=spring] .menu :is(h1,button):after {
+  content:"";position:absolute;inset:0;pointer-events:none;
+  background:var(--art) calc(-1 * var(--x) * var(--u)) calc(-1 * var(--y) * var(--u))
+    / calc(1844 * var(--u)) calc(853 * var(--u)) no-repeat;
+  -webkit-mask:var(--shape) center / 100% 100% no-repeat;
+  mask:var(--shape) center / 100% 100% no-repeat
+}
+body[data-skin=spring] .menu h1 {
+  --x:88;--y:93;--w:642;--h:266;
+  --shape:url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 642 266'><defs><filter id='f'><feGaussianBlur stdDeviation='4'/></filter></defs><path filter='url(%23f)' d='M48 41H155Q172 13 220 24Q302 -12 404 18L466 20L485 39L554 39L560 79L581 107L588 120H630V201H582L575 260H20L15 108L51 97Z'/></svg>")
+}
+body[data-skin=spring] .menu :is(h1 img,h1 span,button svg,.arrows),
+body[data-skin=spring] .choices button:before {display:none}
+body[data-skin=spring] .menu .subtitle {
+  margin:0;text-indent:0;letter-spacing:0;color:#913106;
+  font:bold calc(34 * var(--u)) / 1 var(--serif)
+}
+body[data-skin=spring] .subtitle span {
+  position:absolute;left:calc(145 * var(--u));top:calc(355 * var(--u));
+  width:calc(178 * var(--u));height:calc(60 * var(--u));display:grid;place-items:center;
+  letter-spacing:.15em;text-indent:.15em
+}
+body[data-skin=spring] .subtitle b {
+  position:absolute;left:calc(69 * var(--u));top:calc(384 * var(--u));width:calc(68 * var(--u));
+  height:max(1px,calc(2 * var(--u)));background:linear-gradient(90deg,transparent,#993708)
+}
+body[data-skin=spring] .subtitle b:last-child {left:calc(542 * var(--u))}
+body[data-skin=spring] .subtitle b:after {background:var(--paper-color);border:.06em solid #983805;width:.15em;height:.15em}
+body[data-skin=spring] .menu .subtitle button {
+  --x:395;--y:354;--w:206;--h:64;border-radius:40% / 100%;
+  --shape:url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 206 64'><rect x='8' y='6' width='191' height='50' rx='25'/></svg>")
+}
+body[data-skin=spring] .choices {width:100%}
+body[data-skin=spring] .choices .pair {margin:0}
+body[data-skin=spring] .menu button {filter:drop-shadow(0 calc(6 * var(--u)) calc(6 * var(--u)) #5926033b)}
+body[data-skin=spring] .choices .primary {
+  --x:68;--y:417;--w:660;--h:149;border-radius:10% / 35%;
+  --shape:url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 660 149'><path d='M16 67Q16 43 37 32Q44 6 68 6H592Q615 6 623 32Q643 42 643 68Q643 99 619 109Q611 134 587 134H70Q49 134 41 109Q16 102 16 67Z'/></svg>")
+}
+body[data-skin=spring] .choices .ivory {
+  --x:94;--y:565;--w:306;--h:120;border-radius:15% / 25%;
+  --shape:url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 306 120'><rect x='11' y='8' width='285' height='96' rx='26'/></svg>")
+}
+body[data-skin=spring] .choices [data-do=join] {--x:400}
+body[data-skin=spring] .choices .solo {
+  --x:256;--y:687;--w:286;--h:74;filter:none;
+  --shape:radial-gradient(ellipse 66% 66%,black 60%,transparent)
+}
+@media(hover:hover) {
+  body[data-skin=spring] .menu button:hover {filter:brightness(1.06);transform:translateY(-2px)}
+}
+body[data-skin=spring] .menu button:focus-visible {outline-offset:-9px}
+body[data-skin=spring] .menu button:active {filter:brightness(1.1);transform:translateY(2px) scale(.98)}
+body[data-skin=spring]:not([data-screen=game]) header {
+  left:max(2.55vw,env(safe-area-inset-left));top:max(2.45dvh,env(safe-area-inset-top));
+  right:max(1.8vw,env(safe-area-inset-right))
+}
+body[data-skin=spring]:not([data-screen=game]) .tools {gap:max(6px,calc(12 * var(--u)));margin-bottom:.4em}
+body[data-skin=spring]:not([data-screen=game]) :is(.profile,.round) {
+  color:#032e25;background:linear-gradient(145deg,#fff9ea,#ffe6ba);
+  border:max(1px,calc(2 * var(--u))) solid #d4943e;
+  box-shadow:inset 0 0 0 2px #fff8dc,0 1px 0 #9e5923,0 4px 10px #56210e36
+}
+body[data-skin=spring]:not([data-screen=game]) .round {
+  width:2.05em;height:2.05em;font-size:max(16px,calc(32 * var(--u)))
+}
+body[data-skin=spring]:not([data-screen=game]) .tools button:not([data-do=sound]) {
+  background:var(--art) var(--icon-x) 3.86% / 2974% auto
+}
+body[data-skin=spring]:not([data-screen=game]) .tools button:not([data-do=sound]) svg {visibility:hidden}
+body[data-skin=spring] [data-do=music] {--icon-x:75.92%}
+body[data-skin=spring] [data-do=voice] {--icon-x:84.68%}
+body[data-skin=spring] [data-do=settings] {--icon-x:89.12%}
+body[data-skin=spring] [data-do=rules] {--icon-x:93.55%}
+body[data-skin=spring] [data-do=full] {--icon-x:98.04%}
+body[data-skin=spring] .profile {
+  padding:.15em 1em .15em .26em;font-size:max(12px,calc(27 * var(--u)));
+  gap:.69em;width:10.15em;justify-content:start
+}
+body[data-skin=spring] .profile>span:nth-child(2) {min-width:0;flex:1}
+body[data-skin=spring] .profile small {color:#12382a;white-space:nowrap}
+body[data-skin=spring] #net.online {font-size:0;max-width:none;gap:4px}
+body[data-skin=spring] #net.online:before {width:max(6px,calc(13 * var(--u)));height:max(6px,calc(13 * var(--u)))}
+body[data-skin=spring] #net.online:after {content:"在线";font-size:max(10px,calc(21 * var(--u)))}
+body[data-skin=spring] .profile svg {width:.84em;margin:0;opacity:1}
+body[data-skin=spring][data-region] :is(.profile,.slots) .face.panda:not(.variant .face) {
+  flex:none;width:2.86em;border:0;background:var(--art) 3.22% 3.74% / 2364% auto
+}
+body[data-skin=spring] #waiting {position:relative;background:#34090755}
+body[data-skin=spring] :is(.panel,dialog) .jade {--rim:#630d07;background:linear-gradient(165deg,#cd3519,#8a0d09);color:#fff4c4}
+body[data-skin=spring] .variant[data-variant] .face.panda {
+  background:url(./panda.webp) center / cover
+}
+body[data-skin=spring] .variant[data-variant]:not([data-variant=sichuan]) .face.panda {
+  background-image:url(./fox.webp)
+}
+@media(max-aspect-ratio: 1.61) {
+  body[data-skin=spring][data-screen=lobby] .landscape:before {display:none}
+  body[data-skin=spring]:not([data-screen=game]) {
+    --u:min(100vw / 1520,100dvh / 920)
+  }
+  body[data-skin=spring]:not([data-screen=game]) .landscape {
+    background:linear-gradient(90deg,var(--paper-color) 8%,transparent 56%),var(--scene) 55% center/130% 100%
+  }
+  body[data-skin=spring] .menu {left:25vw}
+}
+@media(max-height:560px) and (orientation:landscape) {
+  body[data-skin=spring] .menu {top:52%;transform:translate(-50%,-50%)}
+  body[data-skin=spring] .profile {width:9.2em;padding-right:.65em;gap:.4em}
+  body[data-skin=spring] .profile strong {max-width:4em}
+  body[data-skin=spring] .menu .subtitle button:before {content:"";position:absolute;inset:-6px 0}
+}
+@media(max-aspect-ratio:1.22) {
+  body[data-skin=spring]:not([data-screen=game]) {--u:min(100vw / 715,100dvh / 1400)}
+  body[data-skin=spring]:not([data-screen=game]) .landscape {
+    background:linear-gradient(0deg,var(--paper-color),transparent 26%),var(--scene) 93% center / cover;
+    height:57dvh
+  }
+  body[data-skin=spring] .menu {
+    left:50%;top:auto;bottom:1dvh;transform:translateX(-50%)
+  }
+  body[data-skin=spring]:not([data-screen=game]) .tools {gap:4px;margin-bottom:0}
+  body[data-skin=spring] .profile {font-size:11px;gap:.4em;width:9em;padding-right:.65em}
+  body[data-skin=spring]:not([data-screen=game]) .round {font-size:clamp(13px,4.2vw,20px)}
+  body[data-skin=spring]:not([data-screen=game]) .menu h1 {filter:drop-shadow(0 0 10px var(--paper-color))}
+}

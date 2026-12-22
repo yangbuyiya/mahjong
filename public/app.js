@@ -4,11 +4,15 @@ import { variants, choose, selector, variant, regionalRules, onlineRules } from 
 import { toggleMusic, resumeMusic } from './music.js'
 import { hearTable, preloadCalls, resetVoice, toggleVoice } from './voice.js'
 import { soundSettings } from './sound-settings.js'
+import { syncSkin } from './skin.js'
 import { interact, hearInteraction, clearInteractions } from './interactions.js'
 
 document.querySelectorAll('[data-icon]').forEach(el => el.outerHTML = icon(el.dataset.icon))
 audioButton()
 choose(localStorage.getItem('variant'))
+// A saved session may resume directly at a table. Wait for its screen before
+// requesting a seasonal backdrop.
+if (!sessionStorage.getItem('session') || !document.body.hasAttribute('data-skin-boot')) syncSkin()
 if (!document.fullscreenEnabled) $('[data-do="full"]').hidden = true
 const nick = localStorage.getItem('name') || '牌友' + Math.floor(1000 + Math.random()*9000)
 $('#name').textContent = nick
@@ -42,6 +46,7 @@ function connect() {
         break
       case 'pong':
         $('#net').textContent='已连接 · '+Math.max(1,Math.round(performance.now()-ping))+' ms'
+        $('#net').title=$('#net').textContent
         break
       case 'state':
         render(message)
@@ -63,6 +68,7 @@ function connect() {
     clearInteractions()
     ready=false
     $('#net').textContent='连接断开'
+    $('#net').removeAttribute('title')
     $('#net').classList.remove('online')
     $('#lost').hidden=false
     if (e.code===4001) {
@@ -126,7 +132,8 @@ function waiting(s) {
 function render(s) {
   const game=s.screen==='game', lobby=s.screen==='lobby'
   if(state?.id!==s.id && $('#modal .sequences')) $('#modal').close()
-  if (s.variant && s.variant!==variant) choose(s.variant)
+  const changed = s.variant && s.variant!==variant
+  if (changed) choose(s.variant)
   if (s.game?.phase==='over' && state?.game?.phase!=='over') {
     clearInteractions()
     $('#modal').close()
@@ -149,6 +156,7 @@ function render(s) {
     $('#waiting').hidden=lobby||game
     $('#table').hidden=!game
   }
+  if (changed || s.screen!==state?.screen) syncSkin()
   if (!game&&!lobby) waiting(s)
   if (game) updateTable(s)
   state=s
@@ -191,6 +199,7 @@ document.addEventListener('click', async e=>{
     }
     case 'select':
       choose(button.dataset.variant)
+      syncSkin()
       $('#modal').close()
       break
     case 'rules': dialog(variants[variant].label+' · 玩法',regionalRules[variant]||rules);break

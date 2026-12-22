@@ -1,7 +1,7 @@
-import {face} from './tiles.js'
+import {face,tileSkin} from './tiles.js'
 
 // Table coordinates are in tile widths, with +z towards the local player.
-function layout(s, w, h) {
+function layout(s, w, h, art) {
   const span = Math.max(16,19*h/w)
   const width = span*w/h
   const across = Math.min(width*.391, 13)
@@ -15,14 +15,18 @@ function layout(s, w, h) {
     const put=(x,z,kind,tile,size,active=false) => pieces.push({
       x:x*Math.cos(angle)+z*Math.sin(angle), z:z*Math.cos(angle)-x*Math.sin(angle), angle,kind,tile,size,active
     })
-    const edge=side?across:k===0?deep-1:deep
-    const handScale=side?.87:1.07
+    const {
+      edge=side?across:k===0?deep-1:deep, handScale=side?.87:1.07,
+      wallEdge=side?Math.min(8.2,across-1.85):k===0?5.43:5.13, wallScale=.82,
+      wallLimit=side?Math.min(7.5,across-2.52):4.5, gap=2.03, rows=2, columns=6, offset=.62
+    }=art?.metrics(width,k,p.discards.length)||{}
     // Keep the live wall in four double rows. The last stack can be half full.
     const stacks=s.variant==='hongzhong'?8:7
     const wall=Math.min(stacks*2,Math.max(0,s.game.remaining-(3-k)*stacks*2))
     for(let j=0;j<wall;j++){
-      put((Math.floor(j/2)-(stacks-1)/2)*.82, side?Math.min(8.2,across-1.85):k===0?5.43:5.13,'wall',-1,.81)
+      put((Math.floor(j/2)-(stacks-1)/2)*wallScale,wallEdge,'wall',-1,wallScale-.01)
       pieces.at(-1).layer=j%2
+      if(art && k===0)pieces.at(-1).angle=Math.PI
     }
     const meldCount=p.melds.reduce((n,m)=>n+(['peng','chi'].includes(m.type)?3:4),0)
     const length=(p.count*handScale+meldCount*.75+p.melds.length*.18)
@@ -38,22 +42,24 @@ function layout(s, w, h) {
       put(pos+(i+.5)*handScale,edge,p.won?'down':'stand',-1,handScale*.983)
     }
     const last=s.game.last
-    const limit=wall ? (side?Math.min(7.5,across-2.52):4.5) : edge-.82
-    const scale=Math.min(.84, (limit-2.03)/(Math.max(2,Math.ceil(p.discards.length/6))*1.35))
+    const limit=wall ? wallLimit : edge-.82
+    const scale=Math.min(.84, (limit-gap)/(Math.max(rows,Math.ceil(p.discards.length/columns))*1.35))
     p.discards.forEach((t,i)=>{
       const selected=seat===last?.seat && i===p.discards.length-1 && last.tile===t
-      put(((i%6)-2.5)*scale-.62,2.03+(.5+Math.floor(i/6))*scale*1.33,'up',t,scale*.968,selected)
+      const column=i%columns-(columns-1)/2
+      put(column*scale-offset,gap+(.5+Math.floor(i/columns))*scale*1.33,'up',t,scale*.968,selected)
     })
   }
-  return {span,width,pieces}
+  return {span,width,pieces,art}
 }
 
 function flat(canvas,hunan){
   const c=canvas.getContext('2d')
   return {
-    draw({pieces,width,span},w,h){
+    draw({pieces,width,span,art},w,h){
       canvas.width=w*2;canvas.height=h*2
       c.translate(w,h);c.scale(w*2/width,h*2/span)
+      if(art)return art.drawFlat(c,pieces,width,span)
       for(const {x,z,angle,tile,size,active,layer} of pieces) {
         c.save()
         c.translate(x,z-(layer?.16:0));c.rotate(angle);c.scale(size,size)
@@ -95,9 +101,13 @@ function webgl(canvas,hunan,T,RoundedBoxGeometry) {
     brush.rotate(Math.PI/3)
     brush.beginPath();brush.ellipse(0,18,9,18,0,0,Math.PI*2);brush.stroke()
   }
-  const backTexture=new T.CanvasTexture(backCanvas)
-  backTexture.colorSpace=T.SRGBColorSpace
-  const jade=new T.MeshStandardMaterial({map:backTexture,roughness:.29})
+  function backTexture(art) {
+    const map=new T.CanvasTexture(art?.back()||backCanvas)
+    map.colorSpace=T.SRGBColorSpace
+    if(art)map.anisotropy=Math.min(4,renderer.capabilities.getMaxAnisotropy())
+    return map
+  }
+  const jade=new T.MeshStandardMaterial({map:backTexture(),roughness:.29})
   const highlight=new T.MeshStandardMaterial({color:0xffc74a})
   const front=new RoundedBoxGeometry(.99,1.29,.49,2,.09)
   const back=new RoundedBoxGeometry(.987,1.287,.235,2,.08)
@@ -109,6 +119,26 @@ function webgl(canvas,hunan,T,RoundedBoxGeometry) {
   ctx.filter='blur(7px)';ctx.fillStyle='#001c19da';ctx.fillRect(19,16,90,96)
   const shadow=new T.MeshBasicMaterial({map:new T.CanvasTexture(shadowCanvas),transparent:true,depthWrite:false})
   const patterns=new Map()
+  const uv=back.getAttribute('uv')
+  const classicUV=uv.array.slice()
+  let art
+  function changeArt(next) {
+    art=next
+    for(const material of patterns.values()) {
+      material.map.dispose()
+      material.dispose()
+    }
+    patterns.clear()
+    // WebGL texture storage is immutable and the skins differ in resolution.
+    jade.map.dispose()
+    jade.map=backTexture(art)
+    jade.color.setHex(art ? 0xffdda8 : 0xffffff)
+    if(art)art.backUV(back)
+    else uv.array.set(classicUV)
+    uv.needsUpdate=true
+    shadow.color.setHex(art ? 0x000000 : 0xffffff)
+    cream.color.setHex(art ? 0xffd898 : 0xfff2d6)
+  }
   function pattern(t) {
     if(!patterns.has(t)) {
       const map=new T.CanvasTexture(face(t))
@@ -132,14 +162,19 @@ function webgl(canvas,hunan,T,RoundedBoxGeometry) {
       mark.position.z=.338
       box.add(mark)
     }
-    box.rotation.x=stand?.81:down?Math.PI/2:-Math.PI/2
-    box.position.y=stand?.7:.35+layer*.68
+    box.rotation.x=stand ? (art ? 1.5 : .81) : down ? Math.PI/2 : -Math.PI/2
+    box.position.y=stand ? (art ? .42 : .7) : .35+layer*.68
+    if(art && stand && angle===Math.PI)box.scale.y=.93
     piece.add(box)
     if(!layer){
       const sh=new T.Mesh(shadowPlane,shadow)
       sh.rotation.x=-Math.PI/2
       sh.position.set(.07,0,.08)
       if(stand)sh.scale.y=.87
+      if(art){
+        sh.position.z=.28
+        sh.scale.set(1.18,1.24,1)
+      }
       piece.add(sh)
     }
     piece.position.set(x,0,z)
@@ -150,8 +185,9 @@ function webgl(canvas,hunan,T,RoundedBoxGeometry) {
   }
   let timer,prev,sizeKey
   return {
-    draw({pieces,width,span},w,h) {
+    draw({pieces,width,span,art:next},w,h) {
       cancelAnimationFrame(timer)
+      if(art!==next)changeArt(next)
       if(sizeKey!==w+','+h){
         renderer.setSize(w,h,false)
         sizeKey=w+','+h
@@ -196,7 +232,7 @@ function webgl(canvas,hunan,T,RoundedBoxGeometry) {
 
 export function createBoard(root,hunan) {
   let renderer,current,disposed=false
-  let drawnId,drawnWidth,drawnHeight
+  let drawnId,drawnWidth,drawnHeight,drawnArt
   function mount(){
     const canvas=document.createElement('canvas')
     root.replaceChildren(canvas)
@@ -205,8 +241,10 @@ export function createBoard(root,hunan) {
   const resize=()=>{
     if(!current||!renderer||disposed||document.hidden)return
     const w=root.clientWidth, h=root.clientHeight
-    if(!w||!h||(drawnId===current.id&&drawnWidth===w&&drawnHeight===h))return
-    renderer.draw(layout(current,w,h),w,h)
+    const art=tileSkin()
+    if(!w||!h||(drawnId===current.id&&drawnWidth===w&&drawnHeight===h&&drawnArt===art))return
+    renderer.draw(layout(current,w,h,art),w,h)
+    drawnArt=art
     drawnId=current.id
     drawnWidth=w
     drawnHeight=h

@@ -22,6 +22,7 @@
     // Resolve the saved region before CSS can request a default backdrop.
     const saved = localStorage.getItem("variant")
     document.body.dataset.region = saved === "changsha" || saved === "hongzhong" ? "hunan" : "sichuan"
+    if (localStorage.getItem("skin") === "spring") document.body.dataset.skinBoot = ""
   </script>
   <div class="landscape" aria-hidden="true"></div>
   <header>
@@ -34,7 +35,7 @@
       <button class="round" data-do="music" title="开启音乐" aria-label="开启音乐"><i data-icon="music"></i></button>
       <button class="round" data-do="sound"></button>
       <button class="round" data-do="voice"><i data-icon="voice"></i></button>
-      <button class="round" data-do="settings" title="声音设置" aria-label="声音设置" aria-haspopup="dialog"><i data-icon="settings"></i></button>
+      <button class="round" data-do="settings" title="声音与外观设置" aria-label="声音与外观设置" aria-haspopup="dialog"><i data-icon="settings"></i></button>
       <button class="round" data-do="rules" title="玩法说明" aria-label="玩法说明"><i data-icon="book"></i></button>
       <button class="round" data-do="full" title="全屏" aria-label="全屏"><i data-icon="full"></i></button>
     </div>
@@ -66,6 +67,11 @@
     <div id="controls"></div><div id="hand"></div><div id="results"></div>
   </main>
   <dialog id="modal"></dialog>
+  <dialog id="skin-detail" aria-label="红漆白玉麻将特写">
+    <form method="dialog">
+      <button aria-label="关闭特写"><img alt="红漆福字牌背与白玉牌面"><i data-icon="close"></i></button>
+    </form>
+  </dialog>
   <aside id="notice" role="status"></aside>
   <div id="lost" hidden>连接已断开，正在重连…</div>
 </body>

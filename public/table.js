@@ -16,10 +16,11 @@ function seats(){
     const label=i===seat?'牌桌互动':'向'+esc(p.name)+'送道具'
     const host=i===state.hostSeat
     const computer=p.filler||state.mode==='practice'?'电脑':'代打'
+    const role=!p.online?'离线':p.bot?computer:p.trustee?'托管':seat===i?'我':''
     return `<button type="button" class="seat pos${(i-seat+4)%4} ${turn?'turn':''}" data-do="interact" data-seat="${i}" title="${label}" aria-label="${winds[i]}家 ${host?'房主':p.bot?computer:''}${esc(p.name)}，${label}">
       <span class="wind">${winds[i]}${i===0?'<em>庄</em>':''}</span>
       <span class="person"><strong class="${host?'host-name':''}">${esc(p.name)}</strong>
-      <span>${!p.online?'离线 ':p.bot?computer+' ':p.trustee?'<span class="auto-label">托管 </span>':seat===i?'我 ':''}<b>${pts(data.score)}</b> 分
+      <span>${role?`<bdi class="player-role${role==='托管'?' auto-label':''}">${role}</bdi> `:''}<b>${pts(data.score)}</b> 分
       ${data.lack!==null?'<i>缺'+suits[data.lack]+'</i>':''}</span></span>
       ${i===seat?'<span class="chat-icon">'+icon('chat')+'互动</span>':''}${badge?'<small>'+badge+'</small>':''}
     </button>`
@@ -156,6 +157,14 @@ export function clearTable(){
   state=board=null
   for(const id of ['results','hand','seats','controls','center','match-label','recent'])$('#'+id).replaceChildren()
 }
+document.addEventListener('skinchange',()=>{
+  if(!state)return
+  // Repaint the existing choices only; updateTable would also reset the deadline.
+  board.show(state)
+  document.querySelectorAll('#hand img').forEach((img,i)=>img.src=picture(state.game.hand[i]))
+  const recent=$('#recent img')
+  if(recent && state.game.last)recent.src=picture(state.game.last.tile)
+})
 export function tableClick(target,send) {
   const {game:g}=state
   const o=g.options

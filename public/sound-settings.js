@@ -1,5 +1,6 @@
 import { $, dialog, icon } from './ui.js'
 import { tileName } from './tiles.js'
+import { setupAppearance } from './skin.js'
 import { recorded, classic, fun } from './sayings.js'
 import { voiceEnabled, voiceId, selectVoice, previewVoice, stopPreview, toggleVoice } from './voice.js'
 import {
@@ -38,7 +39,8 @@ function update() {
 export function soundSettings() {
   const songs = Object.entries(tracks).map(([id, name]) =>
     `<button type="button" data-track="${id}">${name}</button>`).join('')
-  dialog('声音设置', `<div class="sound-settings">
+  dialog(`<button type="button" data-settings-tab="sound" aria-pressed="true">声音设置</button>
+    <button type="button" data-settings-tab="skin" aria-pressed="false">主题外观</button>`, `<div class="sound-settings">
     <section>
       <div class="audio-heading">${icon('voice')}语音播报
         <button type="button" role="switch" aria-label="语音播报" data-audio="speech"></button>
@@ -67,9 +69,25 @@ export function soundSettings() {
       <span class="track-info" role="status"></span>
       <a href="/audio/credits.html" target="_blank" rel="noopener">音频来源</a>
     </div>
+  </div>
+  <div class="skin-settings" hidden>
+    <div class="skin-options" role="group" aria-label="主题外观">
+      <button type="button" data-skin-choice="classic">
+        <span aria-hidden="true">萬</span>经典原版
+      </button>
+      <button type="button" data-skin-choice="spring">
+        <span aria-hidden="true">福</span>鸿运新春
+      </button>
+    </div>
+    <p role="status"></p>
+    <button type="button" data-skin-detail hidden>查看红漆白玉牌面 ${icon('next')}</button>
   </div>`)
   const panel = $('.sound-settings')
-  $('#modal').addEventListener('close', stopPreview, {once:true})
+  setupAppearance(stopPreview)
+  $('#modal').addEventListener('close', () => {
+    stopPreview()
+    $('#skin-detail').close()
+  }, {once:true})
   const sample = $('#sample')
   for (const [label, items] of Object.entries(sampleGroups)) {
     const group = document.createElement('optgroup')
