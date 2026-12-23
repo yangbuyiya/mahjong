@@ -1,5 +1,7 @@
 # 川湘麻将部署目录
 
+**[从 2.0.4 升级到 2.0.5](../docs/deployment-2.0.5.md)**，正常升级沿用原有数据、账号和语音配置。游戏进程监控随包启用，查看整机指标需另行[安装主机采集](../docs/host-monitor.md)，[中转计量](../docs/deployment-voice.md#可选中转计量)默认关闭。
+
 **[从 2.0.3 升级到 2.0.4](../docs/deployment-2.0.4.md)**，首次升级请先清桌、隔离外部访问并停服备份。保留原数据挂载与管理员授权。后续版本可用后台维护模式组织升级。
 
 **[从 2.0.2 升级到 2.0.3](../docs/deployment-2.0.3.md)**，清桌并[停服备份](../docs/deployment.md#备份和恢复)，沿用原挂载、管理员授权和语音配置。自动备份默认关闭。另见[从 2.0.1 升级到 2.0.2](../docs/deployment-2.0.2.md)及[首次授权](../docs/deployment-2.0.1.md#3-首次开通后台)。
@@ -22,17 +24,17 @@ Linux DO 邮箱可选用 [`SMTP_CONNECT_IP=auto`](../docs/deployment.md#linux-do
 
    | 服务器输出 | 电脑上的打包命令 | 安装包 |
    | --- | --- | --- |
-   | `x86_64` | `.\deploy\pack.cmd` | `mahjong-2.0.4-amd64.run` |
-   | `aarch64` | `.\deploy\pack.cmd --arch arm64` | `mahjong-2.0.4-arm64.run` |
+   | `x86_64` | `.\deploy\pack.cmd` | `mahjong-2.0.5-amd64.run` |
+   | `aarch64` | `.\deploy\pack.cmd --arch arm64` | `mahjong-2.0.5-arm64.run` |
 
 2. **上传并启动**。将新版安装包上传到服务器的私有目录。已有同目录配置时，更新只需替换 `.run`。首次启用邮箱时，另行上传或创建 `account.env`，执行 `chmod 600 account.env`。在上传目录中使用有 Docker 权限的账号执行以下命令。下例是 x86_64，ARM 服务器把文件名中的 `amd64` 换成 `arm64`。
 
    ```bash
-   bash mahjong-2.0.4-amd64.run
+   bash mahjong-2.0.5-amd64.run
    curl -fsS http://127.0.0.1:13000/healthz
    ```
 
-   返回 `{"ok":true}` 表示服务已响应。安装前只想核对内嵌镜像是否完整，可以执行 `bash mahjong-2.0.4-amd64.run --check`，不会调用 Docker。
+   返回 `{"ok":true}` 表示服务已响应。安装前可执行 `bash mahjong-2.0.5-amd64.run --check` 校验内嵌镜像与采集组件，不会调用 Docker。
 
 3. **首次接入域名**。把 [nginx-location.conf](nginx-location.conf) 中的 `location /` 放进麻将独立域名的 HTTPS `server` 块，替换原来的同名段。保留自己的证书和域名，执行 `sudo nginx -t && sudo nginx -s reload`。手机关闭 Wi-Fi 后打开 `https://你的域名/`，创建房间并邀请异地朋友入桌。无需对公网开放 13000。
 
@@ -78,8 +80,8 @@ Linux DO 邮箱可选用 [`SMTP_CONNECT_IP=auto`](../docs/deployment.md#linux-do
 # 一次打两种架构
 .\deploy\pack.cmd --arch all
 
-# 仅用本机缓存打包 2.0.4
-.\deploy\pack.cmd 2.0.4 --offline
+# 仅用本机缓存打包 2.0.5
+.\deploy\pack.cmd 2.0.5 --offline
 ```
 
 默认版本取自 `package.json`。更新时保留上一份兼容的 `.run`，将新包上传到原目录并用 Bash 执行。已迁移的服务器自动沿用 `data/`，不要再指定 `MAHJONG_DATA_VOLUME` 或用只支持命名卷的旧包回退。脚本遇到其他方式创建的同名 `mahjong` 容器会停止，不会替换它。
@@ -91,7 +93,7 @@ Linux DO 邮箱可选用 [`SMTP_CONNECT_IP=auto`](../docs/deployment.md#linux-do
 | `release/` 中的文件 | 如何使用 |
 | --- | --- |
 | `mahjong-版本-架构.run` | 推荐上传的单文件包，用 `bash` 执行。 |
-| `mahjong-amd64.tar.gz`、`mahjong-arm64.tar.gz` | 单独的 Docker 镜像。手动部署时按架构选一个，执行 `docker load -i mahjong-amd64.tar.gz` 后再执行 `bash run.sh --local 2.0.4`。版本须与打包时一致。 |
+| `mahjong-amd64.tar.gz`、`mahjong-arm64.tar.gz` | 单独的 Docker 镜像。手动部署时按架构选一个，执行 `docker load -i mahjong-amd64.tar.gz` 后再执行 `bash run.sh --local 2.0.5`。版本须与打包时一致。 |
 | `mahjong-images.sha256` | 对应上述镜像归档的 SHA-256 清单，供 `push.sh --archive` 校验。 |
 | `mahjong-版本-架构.tar.gz` 和同名 `.sha256` | 多版本共存时可单独保存。推送脚本选用该版本归档与无版本号归档中较新的一份，并核对镜像内标签。 |
 | `mahjong-turn-4.19.2-架构.tar.gz` 和同名 `.sha256` | 配合 `run-turn.sh` 使用的可选离线中转镜像与校验文件。 |

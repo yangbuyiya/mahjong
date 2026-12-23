@@ -341,6 +341,29 @@ async function checkOperations(p,other,next) {
   await p.locator('.line svg').waitFor()
   console.log('✓ 备注、改名、延后封禁与取消、通知、解散、解封、四家战绩与脱敏导出')
 }
+async function checkMailScroll(p,name) {
+  const bar=p.locator('.main > header')
+  assert.equal(await bar.locator('h1').innerText(),'邮件管理')
+  const logout=button(p,'退出登录')
+  await p.evaluate(()=>scrollTo(0,0))
+  const start=await bar.boundingBox()
+  assert.equal(start.y,0)
+  if (shots) await p.screenshot({path:'.tmp/admin/'+name+'-top.png'})
+  await p.evaluate(()=>scrollTo(0,document.documentElement.scrollHeight))
+  const offset=await p.evaluate(()=>scrollY)
+  assert.ok(offset>start.height,'邮件记录页必须实际发生滚动')
+  assert.deepEqual(await bar.boundingBox(),start)
+  assert.ok(await logout.evaluate(el=>{
+    const r=el.getBoundingClientRect()
+    return el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))
+  }),'滚动后退出按钮仍可操作')
+  if (shots) await p.screenshot({path:'.tmp/admin/'+name+'-bottom.png'})
+  const filter=field(p,'开始日期')
+  await filter.evaluate(el=>el.scrollIntoView({block:'start'}))
+  assert.ok((await filter.boundingBox()).y>=start.height,'日期筛选不应被顶栏遮挡')
+  await p.evaluate(()=>scrollTo(0,0))
+  console.log('✓',name,'向下滚动',offset,'px，顶栏位置不变，退出按钮和筛选框无遮挡')
+}
 async function maintenance(p,tablePlayer) {
   async function confirm(name,path) {
     await click(p,name)
@@ -429,11 +452,13 @@ async function maintenance(p,tablePlayer) {
   assert.ok(!(await p.innerText('body')).includes(custom))
   assert.ok(await field(p,'本人注册邮箱').isChecked())
   assert.ok(!p.url().includes(custom))
+  await checkMailScroll(p,'mail')
   await shot(p,'mail')
   await p.setViewportSize({width:360,height:820})
   await confirm('确认实收','mail/confirm')
   await button(p,'确认实收').waitFor({state:'hidden'})
   assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+  await checkMailScroll(p,'mail-mobile')
   await shot(p,'mail-mobile')
   await navigate(p,'数据库管理')
   await table.waitFor()

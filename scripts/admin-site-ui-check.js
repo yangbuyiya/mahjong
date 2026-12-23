@@ -54,8 +54,69 @@ async function layout(p,name) {
   assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),name+' 横向溢出')
   if (process.argv.includes('--screenshots')) {
     const mobile = p.viewportSize().width===360
-    await p.screenshot({path:'.tmp/admin-site/'+name+(mobile?'-mobile':'')+'.png',animations:'disabled',fullPage:true})
+    await p.screenshot({path:'.tmp/admin-site/'+name+(mobile?'-mobile':'')+'.png',animations:'disabled',fullPage:mobile})
   }
+}
+async function captureScroll(pc) {
+  // Record what is actually visible. A stitched page can place a fixed footer
+  // in the middle of the image even when it stays pinned during scrolling.
+  const read=()=>pc.evaluate(()=>({
+    width:innerWidth,height:innerHeight,page:document.documentElement.scrollHeight,
+    top:scrollY,footer:document.querySelector('.rail-foot').getBoundingClientRect().bottom,
+    header:document.querySelector('.main > header').getBoundingClientRect().top
+  }))
+  await pc.evaluate(()=>scrollTo(0,0))
+  const start=await read()
+  await layout(pc,'admin-service-mode')
+  await pc.evaluate(()=>scrollTo(0,document.documentElement.scrollHeight))
+  const end=await read()
+  await layout(pc,'admin-service-mode-bottom')
+  console.log('维护页滚动前后',start,end)
+  assert.equal(start.top,0)
+  assert.equal(end.top,Math.max(0,start.page-start.height))
+  for (const sample of [start,end]) {
+    assert.ok(Math.abs(sample.footer-sample.height)<1)
+    assert.equal(sample.header,0,'滚动时管理顶栏应始终贴住窗口顶部')
+  }
+  await pc.evaluate(()=>scrollTo(0,0))
+}
+async function checkRail(pc,phone) {
+  const original=pc.viewportSize()
+  for (const viewport of [original,{width:1100,height:500},{width:1366,height:1200}]) {
+    await pc.setViewportSize(viewport)
+    const bounds=await pc.evaluate(()=>{
+      const rect=selector=>document.querySelector(selector).getBoundingClientRect()
+      const height=document.documentElement.scrollHeight
+      scrollTo(0,0)
+      const railBottom=rect('#rail').bottom
+      const footerTop=rect('.rail-foot').top
+      scrollTo(0,height)
+      const nav=document.querySelector('#rail nav')
+      nav.scrollTop=nav.scrollHeight
+      const result={
+        filled:Math.abs(railBottom-height)<1,
+        pinned:Math.abs(rect('.rail-foot').bottom-innerHeight)<1 &&
+          Math.abs(rect('.rail-foot').top-footerTop)<1 && rect('.brand').top>=0,
+        lastVisible:rect('nav a:last-child').bottom<=rect('.rail-foot').top,
+        scrollable:nav.scrollHeight>nav.clientHeight,
+        fits:document.documentElement.scrollWidth<=innerWidth,
+        height,
+      }
+      nav.scrollTop=0
+      scrollTo(0,0)
+      return result
+    })
+    assert.ok(bounds.filled && bounds.pinned && bounds.lastVisible && bounds.fits,JSON.stringify({viewport,bounds}))
+    if (viewport.height===500) assert.ok(bounds.scrollable && bounds.height>500)
+    if (viewport.height===1200) assert.equal(bounds.height,1200)
+  }
+  await pc.setViewportSize(original)
+  assert.ok(await phone.locator('#rail').isHidden())
+  await click(phone,'打开导航')
+  await phone.locator('#rail nav a').last().scrollIntoViewIfNeeded()
+  await click(phone,'关闭导航')
+  assert.ok(await phone.locator('#rail').isHidden())
+  console.log('✓ 侧栏贯穿整页，长短页滚动、矮窗口菜单与手机抽屉正常')
 }
 async function submit(p,name,cancel=false) {
   await click(p,name)
@@ -170,7 +231,8 @@ async function maintenance(p,readers,pc) {
   assert.doesNotMatch(await p.innerText('main'),/失败|未通过/)
   await pc.goto(base+'/admin/#serviceMode')
   await button(pc,'恢复开放').waitFor()
-  await layout(pc,'admin-service-mode')
+  await captureScroll(pc)
+  await checkRail(pc,p)
   await submit(p,'恢复开放')
   await button(p,'开始准备维护').waitFor()
   await player.waitForSelector('body[data-screen=lobby] #net.online')

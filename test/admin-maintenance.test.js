@@ -5,7 +5,10 @@ import { createServer } from 'node:http'
 import { randomUUID } from 'node:crypto'
 import { openAccounts } from '../server/account/index.js'
 import { createAdmin } from '../server/admin/index.js'
-import { maintenance,siteOperations } from '../server/admin/operations.js'
+import { maintenance,siteOperations,runtimeOperations,operationContext } from '../server/admin/operations.js'
+import { createRuntimeSettings,verifyRuntime } from '../server/admin/runtime-store.js'
+import { deploymentInfo } from '../server/admin/runtime.js'
+import { createMonitor } from '../server/admin/monitor.js'
 import { createAnnouncements } from '../server/admin/announcements.js'
 import { initialize, transaction } from '../server/admin/store.js'
 import { jobAudit } from '../server/admin/job-audit.js'
@@ -63,6 +66,147 @@ async function fixture(t,settings={}) {
 }
 
 const body=route=>route.fields && Object.fromEntries(route.fields.map(k=>[k,k==='requestId'?randomUUID():'x']))
+
+async function runtimeTest(t,deployment='ok') {
+  const effects=[]
+  const monitor=createMonitor({interval:0,read:async()=>{throw Object.assign(Error(),{code:'ENOENT'})}})
+  const rooms={monitor,runtimeChanged:(scope,previous)=>effects.push([scope,previous])}
+  const serviceMode={bind(){},healthy:()=>true,publicState:()=>({phase:'open'})}
+  const voiceInfo={deployment,policy:'auto',turnConfigured:false}
+  const f=await fixture(t,{rooms,serviceMode,voiceInfo})
+  rooms.runtime=createRuntimeSettings(f.db)
+  f.start()
+  return {...f,rooms,effects,serviceMode}
+}
+
+const save=(change={})=>({version:'1',rounds:'8',turnSeconds:'15',matchEnabled:'0',practiceEnabled:'1',
+  maintenanceMessage:'这是尚未发布的提示',maintenanceMinutes:'90',requestId:randomUUID(),...change})
+const toggle=(enabled='0',version='1')=>({enabled,version,requestId:randomUUID()})
+
+test('五期接口只接受授权角色、同源会话及精确字段，存储故障下仅保留脱敏摘要',async t=>{
+  const {db,rooms,enable,call,login,effects}=await runtimeTest(t)
+  for(const [key,r] of runtimeOperations) await call(401,key,body(r))
+  enable()
+  const [owner,admin,viewer,revoked]=await Promise.all([1,2,3,4].map(login))
+  db.exec('DELETE FROM admin_roles WHERE uid=4')
+  for(const [key,r] of runtimeOperations) {
+    const data=body(r)
+    for(const session of [{},{cookie:'mj_session=game'},revoked]) await call(401,key,data,session)
+    await call(403,key,data,owner,{origin:'https://other.example'})
+    for(const session of [admin,viewer]) await call(r.roles.length===1?403:200,key,data,session)
+    if (data) {
+      await call(403,key,data,owner,{'x-csrf-token':''})
+      await call(403,key,data,owner,{'x-admin-request':''})
+      await call(400,key,{...data,key:'unknown'},owner)
+    } else await call(400,key+'?value=1',undefined,owner)
+  }
+  rooms.failed=true
+  for(const session of [owner,admin,viewer]) {
+    assert.equal((await call(200,'monitoring',undefined,session)).service,'unavailable')
+    assert.equal((await call(200,'voice',undefined,session)).reason,'unavailable')
+  }
+  await call(503,'settings',undefined,owner)
+  await call(503,'voice/toggle',toggle(),owner)
+  await call(503,'settings/save',save(),owner)
+  assert.deepEqual(effects,[])
+})
+
+test('系统设置只接受完整合法约定、单行预填和分钟，空值不启动维护',async t=>{
+  const {enable,rooms,login,call,effects}=await runtimeTest(t)
+  enable()
+  const owner=await login(1)
+  const initial=await call(200,'settings',undefined,owner)
+  assert.deepEqual([initial.rounds,initial.turnSeconds,initial.matchEnabled,initial.practiceEnabled,
+    initial.maintenanceMessage,initial.maintenanceMinutes],[4,20,true,true,'',null])
+  for(const change of [{rounds:'2'},{rounds:'04'},{turnSeconds:'25'},{turnSeconds:'1e1'},{matchEnabled:'false'},
+    {practiceEnabled:'2'},...['0','1441','1.1','5 '].map(maintenanceMinutes=>({maintenanceMinutes})),
+    ...[' ',' x','a\u0000','a\nb','x\u2029','a\u200d','甲'.repeat(121)].map(maintenanceMessage=>({maintenanceMessage}))]) {
+    await call(400,'settings/save',save(change),owner)
+  }
+  assert.equal(effects.length,0)
+  for(const [i,rounds] of initial.roundOptions.entries()) {
+    const msg=['','甲','🀄'.repeat(120),'小更新'][i],minutes=['','1','1440','60'][i]
+    const {version}=await call(200,'settings/save',save({rounds:String(rounds),turnSeconds:String(initial.turnOptions[i]),
+      maintenanceMessage:msg,maintenanceMinutes:minutes,version:String(i+1)}),owner)
+    assert.equal(version,i+2)
+    assert.equal(rooms.runtime.read().maintenanceMessage,msg)
+    assert.equal(rooms.runtime.read().maintenanceMinutes,Number(minutes)||null)
+  }
+  assert.equal(effects.length,4)
+  assert.equal(rooms.runtime.voice().version,1)
+})
+
+test('同修订竞争、审计失败、重复请求、提交时撤权均不重复清队或停话',async t=>{
+  const {db,enable,rooms,login,call,effects}=await runtimeTest(t)
+  enable()
+  const [a,b]=await Promise.all([login(1),login(4)])
+  const data=save(),pause=toggle()
+  db.exec("CREATE TRIGGER audit_down BEFORE INSERT ON admin_runtime_audit BEGIN SELECT RAISE(ABORT,'offline'); END")
+  await call(503,'settings/save',data,a)
+  await call(503,'voice/toggle',pause,a)
+  assert.deepEqual(effects,[])
+  assert.equal(rooms.runtime.voice().enabled,true)
+  assert.equal(createRuntimeSettings(db).read().matchEnabled,true)
+  db.exec('DROP TRIGGER audit_down')
+  for(const [key,change] of [['settings/save',data],['voice/toggle',pause]]) {
+    const route=new Map(runtimeOperations).get(key)
+    let authorized=true
+    const op=operationContext(route,{db,body:change,event:{},access:{identify:()=>({uid:1,role:authorized?'super':'viewer'})},user:{uid:1}})
+    authorized=false
+    assert.throws(()=>op.mutate({},()=>assert.fail()),{reason:'forbidden'})
+    assert.equal((await call(200,key,change,a)).version,2)
+    await call(409,key,change,b)
+    await call(409,key,change,a)
+  }
+  assert.deepEqual(effects.map(e=>e[0]),['settings','voice'])
+  assert.equal((await call(200,'voice',undefined,b)).reason,'disabled')
+  await call(200,'voice/toggle',toggle('1','2'),b)
+  await call(409,'voice/toggle',pause,a)
+  assert.equal(effects.length,3)
+  assert.equal(rooms.runtime.voice().enabled,true)
+  const result=await call(200,'audit?action=settings_save&result=success',undefined,b)
+  assert.equal(result.total,1)
+  const record=result.items[0].runtime
+  assert.equal(record.version,2)
+  assert.deepEqual(record.differences.matchEnabled,[1,0])
+  assert.ok(record.fields.includes('maintenanceMessage'))
+  assert.ok(!JSON.stringify(result).includes(data.maintenanceMessage))
+  assert.equal((await call(200,'audit?action=voice_toggle&result=success',undefined,b)).total,2)
+  const saved=createRuntimeSettings(db)
+  assert.deepEqual(saved.read(),rooms.runtime.read())
+  assert.deepEqual(saved.voice(),rooms.runtime.voice())
+  verifyRuntime(db)
+})
+
+test('提交后推送失败仍保留新限制和唯一的成功记录',async t=>{
+  const {enable,login,call,rooms}=await runtimeTest(t)
+  enable()
+  rooms.runtimeChanged=()=>{throw Error('failed push')}
+  const owner=await login(1)
+  const change=save()
+  await call(200,'settings/save',change,owner)
+  assert.equal(rooms.runtime.read().matchEnabled,false)
+  assert.equal((await call(200,'audit?action=settings_save',undefined,owner)).total,1)
+  await call(409,'settings/save',change,owner)
+  assert.equal(rooms.monitor.summary().faults.game.count,1)
+})
+
+test('语音部署配置与运营开关、维护状态独立，页面不能替代部署',async t=>{
+  assert.equal(deploymentInfo(null,null).deployment,'missing')
+  assert.equal(deploymentInfo(null,null,'false').deployment,'off')
+  assert.equal(deploymentInfo({policy:'relay'},null).deployment,'relay_missing')
+  assert.equal(deploymentInfo({policy:'other'},null).deployment,'invalid')
+  assert.deepEqual(deploymentInfo({turnSecret:'secret'},{policy:'relay',turn:true}),
+    {deployment:'ok',policy:'relay',turnConfigured:true})
+  const {enable,login,call,serviceMode}=await runtimeTest(t,'invalid')
+  enable()
+  const owner=await login(1)
+  assert.equal((await call(200,'voice',undefined,owner)).reason,'deployment')
+  await call(200,'voice/toggle',toggle(),owner)
+  await call(409,'voice/toggle',toggle('1','2'),owner)
+  serviceMode.publicState=()=>({phase:'maintenance'})
+  assert.equal((await call(200,'voice',undefined,owner)).reason,'maintenance')
+})
 
 test('四期管理接口使用精确字段和独立会话，普通管理员不可切换维护，只读不可操作',async t=>{
   let writes=0

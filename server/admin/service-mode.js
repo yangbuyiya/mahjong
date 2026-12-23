@@ -92,6 +92,12 @@ export function createServiceMode({db,now=Date.now}) {
     const summary=counts()
     const data={now:now(),...publicState(),...summary}
     if (user.role!=='super') return data
+    const preset=rooms.runtime?.read()
+    if (state.phase==='open' && preset?.available) {
+      const minutes=preset.maintenanceMinutes
+      data.defaults={message:preset.maintenanceMessage,
+        expectedAt:minutes===null?null:(Math.ceil(data.now/60000)+minutes)*60000}
+    }
     const blocked=obstruction(summary)
     const jobs=database()
     const blocker=blocked || (currentAttempt(state)?'mode_job':!jobs?'unavailable':jobs.blocker())

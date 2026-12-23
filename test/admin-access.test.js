@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import { once, on } from 'node:events'
 import { spawnSync } from 'node:child_process'
 import { createServer as httpServer, request } from 'node:http'
-import { existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync } from 'node:fs'
+import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -30,7 +31,10 @@ function fixture(t) {
     db = null
     if (server?.listening) await new Promise(resolve => server.close(resolve))
   }
-  t.after(async () => { await stop(); rmSync(dir, {recursive:true, force:true}) })
+  t.after(async () => {
+    await stop()
+    await rm(dir,{recursive:true,force:true,maxRetries:8,retryDelay:100})
+  })
   async function start(enabled = true) {
     await stop()
     const accounts = enabled ? {dbPath, now:() => now, async sendCode(m) { mail = m }} : undefined

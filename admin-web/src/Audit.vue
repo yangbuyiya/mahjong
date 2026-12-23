@@ -4,6 +4,7 @@ import { ElButton } from 'element-plus'
 import { Search } from '@element-plus/icons-vue'
 import { actions, outcomes, reasons, roles, servicePhases, time, type Member, type AuditPage, type AuditRecord } from './contracts'
 import { errorText, useRequest } from './api'
+import { changeText, labels } from './runtime'
 import Paging from './Paging.vue'
 
 defineProps<{ member: Member }>()
@@ -36,6 +37,13 @@ function description(item: AuditRecord) {
   if (item.edition != null) notes.push('第 ' + item.edition + ' 版')
   if (item.cycle != null) notes.push('维护周期 ' + item.cycle)
   if (item.fromPhase && item.toPhase) notes.push(servicePhases[item.fromPhase] + ' → ' + servicePhases[item.toPhase])
+  if (item.runtime) {
+    notes.push('修订 '+item.runtime.version)
+    for (const field of item.runtime.fields) {
+      const pair = item.runtime.differences[field]
+      notes.push(labels[field]+(field==='maintenanceMessage' || !pair ? '已更改' : ' '+changeText(field,...pair)))
+    }
+  }
   if (item.roomCode) notes.push('房间 ' + item.roomCode)
   if (item.round != null) notes.push('第 ' + item.round + ' 局')
   if (item.duration != null) notes.push(item.duration ? item.duration + ' 天' : '永久')

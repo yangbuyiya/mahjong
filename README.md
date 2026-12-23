@@ -19,7 +19,7 @@
   <a href="docs/deployment.md">公网部署</a>
 </p>
 
-> **2026 年 12 月 23 日更新 · v1.9.4 至 v2.0.4**<br>
+> **2026 年 12 月 23 日更新 · v1.9.4 至 v2.0.5**<br>
 > 牌友可以在结算页互加好友，下次开桌直接邀请。好友房新增[四人实时语音](#好友与语音)。站点管理员可以在[运营管理中心](#运营管理中心)查看在线人数、处理异常牌桌、核对战绩、管理备份与邮件，还能发布全服公告、安排停服维护。
 
 [![鸿运新春主题下的四川血战到底，四位牌友在好友房中出牌](docs/screenshots/spring-match.jpg)](docs/screenshots/spring-match.jpg)
@@ -85,6 +85,7 @@
 | [战绩管理](docs/admin-ui.md#查询和导出战绩) | 按玩家、日期、玩法和模式筛选，核对四家得分、胡牌和杠牌。纯游客局只计入概览。超级管理员可导出脱敏 CSV。 |
 | [全服公告](docs/admin-access.md#公告与全服维护) | 普通和超级管理员可预览大厅滚动消息、入厅弹窗和局内通知，立即或定时发布，设置下架时间、更正或撤回。 |
 | [全服维护](docs/deployment-2.0.4.md) | 超级管理员可暂停新局，结束排队和候场。所有牌桌结束后，确认并校验本次备份才能进入正式维护。维护结束需手动重新开放。 |
+| [系统监控与设置](docs/deployment-2.0.5.md) | 查看麻将进程、可选整机读数和语音汇总。超级管理员可以暂停语音、匹配或练习，设置新房默认约定与维护预填。 |
 | [数据库管理](docs/admin-database.md) | 检查 SQLite 完整性，在线备份、设置每日备份和保留天数。备份失败时后台告警并发送邮件提醒。 |
 | [邮件管理](docs/admin-mail.md) | 巡检 SMTP 连接与认证，发送测试邮件，查询注册和找回密码的验证码发送结果、耗时及限流情况。 |
 
@@ -119,7 +120,7 @@ npm start
 
 - **玩家指南**　[开房与重连](docs/getting-started.md) · [玩法与计分](docs/rules.md) · [语音与互动](docs/table-interactions.md)
 - **部署与维护**　[Docker 离线部署](deploy/README.md) · [Nginx](docs/deployment.md) · [Caddy](docs/deployment-caddy.md) · [数据迁移](docs/deployment.md#将现有命名卷迁到主机目录) · [备份和恢复](docs/deployment.md#备份和恢复)
-- **版本升级**　[v2.0.0 语音与中转](docs/deployment-voice.md) · [v2.0.1 运营概览与授权](docs/deployment-2.0.1.md) · [v2.0.2 玩家、房间与战绩](docs/deployment-2.0.2.md) · [v2.0.3 数据库与邮件](docs/deployment-2.0.3.md) · [v2.0.4 全服公告与维护](docs/deployment-2.0.4.md)
+- **版本升级**　[v2.0.0 语音与中转](docs/deployment-voice.md) · [v2.0.1 运营概览与授权](docs/deployment-2.0.1.md) · [v2.0.2 玩家、房间与战绩](docs/deployment-2.0.2.md) · [v2.0.3 数据库与邮件](docs/deployment-2.0.3.md) · [v2.0.4 全服公告与维护](docs/deployment-2.0.4.md) · [v2.0.5 系统监控、语音与设置](docs/deployment-2.0.5.md)
 - **开发与验证**　[通信协议](docs/protocol.md) · [按需加载](docs/loading-performance.md) · [测试与验收](docs/verification.md) · [路线图](docs/roadmap.md)
 
 项目代码采用 [MIT 许可](LICENSE)。[美术与音乐](docs/art.md)及[第三方音频](public/audio/credits.html)的来源和许可另有说明。

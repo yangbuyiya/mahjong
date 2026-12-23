@@ -106,6 +106,27 @@ ss -lnu 'sport = :3478'
 
 确认状态持续为 `running`、重启次数不再增长、TCP 和 UDP 均在实际网卡地址监听，再继续升级游戏。无需重新生成共享密钥。
 
+## 可选中转计量
+
+v2.0.5 后台的「语音管理」可独立查看部署状态、策略、运营开关、语音参与人数和通话房间数。超级管理员确认关闭后会结束现有通话，禁止新加入。恢复后玩家需要手动加入。已签发的短期中转凭据可能在到期前仍可用。改动后台开关不会改写 `voice.env` 和中转密钥。
+
+**默认无需修改 Coturn**。需要看同机中转的收发字节时，先[安装主机采集](host-monitor.md)，确认使用项目固定的 4.19.2 镜像。通过 `docker exec mahjong-turn /usr/bin/turnserver --version` 和 `docker exec mahjong-turn /usr/bin/turnserver --help 2>&1 | grep prometheus` 核对版本、参数及指标支持。确认 `ss -lnt 'sport = :9641'` 没有占用。
+
+1. 选择无通话的维护窗口，备份原私有 `turnserver.conf`，保留地址、端口、密钥和权限。参照[模板](../deploy/turnserver.conf.example)，在配置中同时启用下列三行。Coturn 默认指标地址可能接受外部连接，必须限定回环，保持用户标签关闭。无需新增公网端口、反代或抓取服务。
+
+   ```ini
+   prometheus
+   prometheus-address=127.0.0.1
+   prometheus-port=9641
+   ```
+
+2. 按原部署方式重启专用中转，文件被替换时重建以刷新挂载。保留主机网络、UDP/TCP 3478、原中转端口范围和 `NET_BIND_SERVICE`。核对 `ss -lnt 'sport = :9641'` 仅显示 `127.0.0.1:9641`。若监听其他地址，立即停用指标并恢复原配置。再用 `curl -q --noproxy '*' -fsS --max-time 2 http://127.0.0.1:9641/metrics | grep -E '^turn_total_traffic_(rcvb|sentb) '` 确认计数。刚启动可能尚未产生会话数据。
+3. 在 `monitor/monitor.env` 设 `MONITOR_COTURN=1`，重新执行游戏包的 `--install-monitor` 和 `--check-monitor`。游戏已挂载采集目录时无需重启游戏。在隔离环境完成一轮强制中转通话，等中转会话结束和下一次采样，核对双方收发计数变化。
+
+按 [Coturn 4.19.2 计数定义](https://github.com/coturn/coturn/blob/4.19.2/src/apps/relay/prom_server.c#L243-L259)，只取实例客户端侧**已结束会话**的累计接收和发送字节。共享实例包括其他使用者，直连部分不计，中转计数不可用于推算实时带宽或个人用量。启用后暂缺计数或采集失败显示不可用，计数下降用新值并提示重置。未配置计量时显示「未接入」，均不影响通话。
+
+单独停用计量时，先把 `MONITOR_COTURN` 改回 `0` 并重跑 `--install-monitor`。在无通话窗口从中转配置中一同注释三项，按原方式重启或重建中转，确认 9641 不再监听、原端口和双向语音正常。保留主机采集与游戏语音部署。
+
 ## 逐层验证与排障
 
 在安装好项目依赖的开发机执行。也可将 `node` 换为 `docker exec mahjong node` 在游戏服务器执行，前提是容器能访问真实域名。Compose 内网巡检见 [Caddy 说明](deployment-caddy.md)。

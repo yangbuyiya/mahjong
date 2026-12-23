@@ -7,7 +7,7 @@ export const jobActions = ['db_check','db_backup','db_schedule','db_cleanup',
 export const actions = ['issue', 'verify', 'confirm', 'cancel', 'login', 'logout', 'change', 'access',
   'note','rename','disconnect','ban','unban','activate','notify','dissolve','export',...jobActions,
   'notice_save','notice_publish','notice_unschedule','notice_withdraw','notice_start','notice_expire',
-  'mode_prepare','mode_update','mode_confirm','mode_cancel','mode_reopen','mode_enter']
+  'mode_prepare','mode_update','mode_confirm','mode_cancel','mode_reopen','mode_enter','settings_save','voice_toggle']
 export const results = ['success', 'failure', 'denied']
 export const roles = ['super', 'admin', 'viewer']
 export const reasons = ['appointment', 'transfer', 'departure', 'correction']

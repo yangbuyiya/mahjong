@@ -9,19 +9,19 @@ import { dayOf, metricsStore } from '../server/admin/metrics-store.js'
 
 // Real room commands and SQL transactions with a deterministic clock. The
 // separate crash test covers actual TCP, processes and WAL restart.
-function fixture(t,variant='hongzhong') {
+function fixture(t,variant='hongzhong',runtime) {
   t.mock.timers.enable({apis:['Date','setTimeout'],now:10000})
   const db=openDatabase(':memory:')
   db.exec('CREATE TABLE accounts(uid INTEGER PRIMARY KEY); INSERT INTO accounts VALUES(1),(2)')
   const history=createHistory(db)
   const store=createRoomStore(db,history)
   const timing={turn:240000,exchange:240000,bot:700,win:2000}
-  let service=new Rooms(timing,null,store)
+  let service=new Rooms(timing,null,store,null,runtime)
   t.after(()=>{service.dispose(); db.close()})
   const restart=()=>{
     service.dispose()
     t.mock.timers.tick(60000)
-    service=new Rooms(timing,null,store)
+    service=new Rooms(timing,null,store,null,runtime)
     return service
   }
   function join(uid,token,accountKey) {
@@ -47,6 +47,27 @@ function fixture(t,variant='hongzhong') {
   }
   return {db,history,store,restart,join,a,b,room,code,service}
 }
+
+test('好友桌恢复原约定和出牌时间，不追用新默认或因设置损坏阻止原桌回座',t=>{
+  let settings={rounds:8,turnSeconds:15,available:true}
+  const {restart,join,a,service}=fixture(t,'hongzhong',{read:()=>settings})
+  assert.equal(a.state().deadline-Date.now(),15000)
+  settings={rounds:4,turnSeconds:20,available:false}
+  t.mock.timers.tick(1000)
+  service.checkpoint()
+  restart()
+  const restored=join(1,a.token).state()
+  assert.deepEqual([restored.series.length,restored.series.seconds],[8,15])
+  assert.equal(restored.deadline-Date.now(),14000)
+  const guest=join()
+  for (const action of ['practice','match','create']) {
+    guest.send(action)
+    assert.match(guest.state().message,/系统设置异常/)
+  }
+  settings.available=true
+  guest.send('create')
+  assert.equal(guest.state().series.length,4)
+})
 
 test('正常停服保存剩余的八秒，停机一分钟不扣时间',t=>{
   const {service,a,restart,join}=fixture(t,'sichuan')

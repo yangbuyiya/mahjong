@@ -28,3 +28,7 @@ pidfile=/tmp/turnserver.pid
 userdb=/tmp/turndb
 no-stdout-log
 log-file=/dev/null
+# 可选主机采集。默认保持关闭，需要时同时取消下面三行注释。不要启用用户标签。
+#prometheus
+#prometheus-address=127.0.0.1
+#prometheus-port=9641

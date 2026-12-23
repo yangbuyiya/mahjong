@@ -9,6 +9,7 @@ import { chromium } from 'playwright-core'
 import { createServer } from '../server/index.js'
 import { Rooms } from '../server/rooms.js'
 import { fakePulse, installMeter } from './voice-chat-fixture.js'
+import { runtimeAdmin } from './runtime-admin.js'
 
 const errors=[], states=new Map(), inbox=new Map(), shots=process.argv.includes('--screenshots')
 const folder=await mkdtemp(join(tmpdir(),'mahjong-talk-'))
@@ -286,6 +287,60 @@ async function finish(all,check) {
     }
   } finally {db.close()}
   console.log('✓ 结算、原桌续局、退话不退桌、散桌释放和战绩去重')
+  await operatorCheck(phone,b)
+}
+
+async function operatorCheck(host,guest) {
+  const operator=await runtimeAdmin(url,dbPath,email=>inbox.get(email))
+  await guest.click('[data-do=match]')
+  await guest.waitForSelector('body[data-screen=queue]')
+  await operator.save({rounds:8,turnSeconds:15,matchEnabled:false})
+  await guest.waitForSelector('body[data-screen=lobby] [data-do=match]:disabled')
+  await host.click('[data-do=create]')
+  await host.waitForSelector('#digits')
+  assert.equal(states.get(host).series.seconds,15)
+  assert.equal(states.get(host).series.length,8)
+  await enter(guest,await host.innerText('#digits'))
+  const pair=[host,guest]
+  await Promise.all(pair.map(call))
+  await Promise.all(pair.map(p=>mode(p,'open')))
+  await Promise.all([hears(host,[1]),hears(guest,[0])])
+  await mode(guest,'listen')
+  await guest.evaluate(()=>{meter.hold=true; meter.release=null})
+  await mode(guest,'open')
+  await guest.waitForFunction(()=>!!meter.release)
+  const tracks=await guest.evaluate(()=>meter.tracks.length)
+  const tickets=await Promise.all(pair.map(p=>p.evaluate(()=>meter.tickets)))
+  await operator.toggle(false)
+  await Promise.all(pair.map(p=>p.waitForSelector('#voice-chat',{state:'detached'})))
+  await guest.evaluate(()=>{meter.hold=false; meter.release()})
+  await guest.waitForFunction(n=>meter.tracks.length===n+1,tracks)
+  for (const p of pair) {
+    assert.ok(await p.evaluate(()=>meter.tracks.every(t=>t.readyState==='ended') &&
+      meter.pcs.every(pc=>pc.signalingState==='closed') && meter.game.readyState===1))
+  }
+  await operator.toggle(true)
+  await Promise.all(pair.map(p=>p.waitForSelector('#voice-chat[data-status=idle]')))
+  await guest.waitForTimeout(1050)
+  assert.deepEqual(await Promise.all(pair.map(p=>p.evaluate(()=>meter.tickets))),tickets)
+  await Promise.all(pair.map(call))
+  assert.equal((await operator.read('voice')).participants,2)
+  await operator.toggle(false)
+  await Promise.all(pair.map(p=>p.waitForSelector('#voice-chat',{state:'detached'})))
+  await host.click('[data-do=fillBots]')
+  await host.click('form[data-action=fillBots] button.jade')
+  await host.click('[data-do=hu]')
+  await Promise.all(pair.map(p=>p.waitForSelector('#results [data-do=again]:enabled')))
+  await Promise.all(pair.map(p=>p.click('#results [data-do=leave]')))
+  await host.click('[data-do=practice]')
+  await host.waitForSelector('[data-do=hu]')
+  await operator.save({matchEnabled:true,practiceEnabled:false})
+  await host.click('[data-do=hu]')
+  await host.waitForSelector('#results [data-do=again]:disabled')
+  await operator.save({practiceEnabled:true})
+  await host.waitForSelector('#results [data-do=again]:enabled')
+  assert.equal(states.get(host).game.phase,'over')
+  console.log('✓ 后台清队、8 局 15 秒、双向音频停话、迟到授权回收、手动只听重入、停话期间开局结算、练习再开限制')
 }
 
 try {

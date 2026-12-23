@@ -18,6 +18,9 @@ import { voiceConfig, voiceEnvironment } from './voice/config.js'
 import { VoiceService } from './voice/index.js'
 import { createAdmin } from './admin/index.js'
 import { createMetrics } from './admin/metrics.js'
+import { createMonitor } from './admin/monitor.js'
+import { createRuntimeSettings } from './admin/runtime-store.js'
+import { deploymentInfo } from './admin/runtime.js'
 import { createRoomOperations, heartbeatPong, heartbeatPing } from './admin/room-operations.js'
 import { createGames } from './admin/games.js'
 import { createPlayers } from './admin/players.js'
@@ -182,13 +185,14 @@ function sameSite({ origin, host }) {
   }
 }
 
-export function createServer({ timings, accounts:config, dbPath, voice } = {}) {
+export function createServer({ timings, accounts:config, dbPath, voice, voiceEnabled, readMonitor } = {}) {
   const hub = new WebSocketServer({ noServer: true, maxPayload: 4096 })
   const onLogin = (uid,key) => rooms.seats.login(uid,key)
   let metrics
   const onActivity = (action,uid,time) => metrics?.accountActivity(action,uid,time)
   const accounts = config && openAccounts({...config,onLogin,onActivity}, key => {
     for (const ws of hub.clients) if (ws.accountKey===key) {
+      rooms.monitor.mark(ws,'normal')
       rooms.voice?.revoke(ws)
       ws.close(4003,'session expired')
     }
@@ -198,7 +202,9 @@ export function createServer({ timings, accounts:config, dbPath, voice } = {}) {
   const history = accounts?.history ?? (db?.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='accounts'").get()
     ? createHistory(db) : null)
   const serviceMode=createServiceMode({db,now:config?.now})
-  const rooms = new Rooms(timings,accounts,db && createRoomStore(db,history),serviceMode)
+  const runtime=createRuntimeSettings(db)
+  const rooms = new Rooms(timings,accounts,db && createRoomStore(db,history),serviceMode,runtime)
+  rooms.monitor=createMonitor({now:config?.now,read:readMonitor})
   let admin
   const site=siteChannel({hub,rooms,serviceMode,now:config?.now,
     announcements:()=>admin?.announcements() ?? []})
@@ -216,7 +222,7 @@ export function createServer({ timings, accounts:config, dbPath, voice } = {}) {
     }
   }
   admin = createAdmin({accounts,db,config,origin:config?.origin,now:config?.now,metrics,rooms,
-    serviceMode,changed:site.changed,
+    serviceMode,changed:site.changed,hub,voiceInfo:deploymentInfo(voice,audio,voiceEnabled),
     factories:{
       announcements:createAnnouncements,
       database:createDatabase,
@@ -256,6 +262,7 @@ export function createServer({ timings, accounts:config, dbPath, voice } = {}) {
     const enabled = !site.blocked() && !!accounts?.auth.canUse(req)
     const session = enabled ? accounts.auth.session(req) : null
     hub.handleUpgrade(req, socket, head, ws => {
+      rooms.monitor.track(ws,'game')
       ws.alive = true
       ws.accountKey = session?.key
       ws.voiceEligible = audio?.allowed(req)
@@ -266,8 +273,13 @@ export function createServer({ timings, accounts:config, dbPath, voice } = {}) {
 
   const heartbeat = setInterval(() => {
     for (const ws of hub.clients) {
-      if (ws.accountKey && !accounts.auth.valid(ws.accountKey)) ws.close(4003,'session expired')
-      else if (!ws.alive) ws.terminate()
+      if (ws.accountKey && !accounts.auth.valid(ws.accountKey)) {
+        rooms.monitor.mark(ws,'normal')
+        ws.close(4003,'session expired')
+      } else if (!ws.alive) {
+        rooms.monitor.mark(ws,'timeout')
+        ws.terminate()
+      }
       else {
         ws.alive = false
         heartbeatPing(ws)
@@ -276,6 +288,7 @@ export function createServer({ timings, accounts:config, dbPath, voice } = {}) {
   }, 15000).unref()
   server.on('close', () => {
     clearInterval(heartbeat)
+    rooms.monitor.close()
     admin.close?.()
     metrics?.close()
     rooms.dispose()
@@ -290,7 +303,7 @@ export function createServer({ timings, accounts:config, dbPath, voice } = {}) {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const host = process.env.HOST || '0.0.0.0'
   const dbPath = resolve(process.env.MAHJONG_DATA_DIR || 'data/account','mahjong.sqlite')
-  const server = createServer({accounts:accountConfig(),dbPath,voice:voiceEnvironment()})
+  const server = createServer({accounts:accountConfig(),dbPath,voice:voiceEnvironment(),voiceEnabled:process.env.VOICE_ENABLED})
   const shutdown = () => {
     try {
       server.checkpoint()

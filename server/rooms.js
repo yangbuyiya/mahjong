@@ -17,6 +17,8 @@ const interactionCooldown = 3000
 const blockedDuringPreparation = new Set(['create','practice','match','join','again','rematch',
   'fillBots','waitFriends','configureSeries','revariant'])
 const preparing = '正在准备维护，暂不能加入或开始新牌局'
+const matchPaused = '全球匹配已暂停'
+const practicePaused = '人机练习已暂停'
 
 function playerName(name) {
   if (typeof name !== 'string') return ''
@@ -47,7 +49,10 @@ function autoAt(room, p) {
 
 function send(ws, payload) {
   if (ws?.readyState !== WebSocket.OPEN) return
-  if (ws.bufferedAmount > 256 * 1024) return ws.terminate()
+  if (ws.bufferedAmount > 256 * 1024) {
+    ws.monitor?.mark(ws,'overflow')
+    return ws.terminate()
+  }
   ws.send(JSON.stringify(payload))
 }
 
@@ -58,7 +63,7 @@ function error(ws, message) {
 // A session owns one connection and at most one queue entry or room seat.
 // All commands run synchronously, so cancel and the fourth join have a single order.
 export class Rooms {
-  constructor(timings,accounts,store,serviceMode) {
+  constructor(timings,accounts,store,serviceMode,runtime) {
     this.accounts = accounts
     this.store = store
     this.timing = { ...defaults, ...timings }
@@ -67,12 +72,56 @@ export class Rooms {
     this.queues = ['sichuan', 'changsha', 'hongzhong'].map(variant => ({ variant, waiting: new Set() }))
     this.rooms = new Map()
     this.serviceMode = serviceMode
+    this.runtime = runtime
     if (accounts?.db) this.friends = new Friends(this,send)
     restoreTables(this)
   }
 
   canStart() {
     return !this.failed && (!this.serviceMode || this.serviceMode.publicState().phase==='open')
+  }
+
+  // Only new entries depend on these switches. Existing seats, reconnects
+  // and the next hand at the same match table follow the original rules.
+  entryPaused(mode) {
+    const settings=this.runtime?.read()
+    if (!settings) return
+    if (!settings.available) return '系统设置异常，暂不能开新桌'
+    if (mode==='match' && !settings.matchEnabled) return matchPaused
+    if (mode==='practice' && !settings.practiceEnabled) return practicePaused
+  }
+
+  entries(ws) {
+    const options=this.runtime?.read()
+    const control=this.runtime?.voice()
+    const voice=ws.voiceEligible && this.voice && {
+      version:control?.version ?? 0, enabled:this.voice.enabled(), ...this.voice.capability,
+    }
+    return {
+      version:options?.version ?? 0,
+      createEnabled:!this.entryPaused('private'),
+      matchEnabled:!this.entryPaused('match'),
+      practiceEnabled:!this.entryPaused('practice'),
+      ...(voice && {voice}),
+    }
+  }
+
+  // Called once after the database transaction and in-memory swap.
+  runtimeChanged(kind,previous) {
+    if (kind==='voice' && this.voice) {
+      if (!this.voice.enabled()) this.voice.reset(true)
+      else if (!previous.enabled) {
+        // Seated players who arrived while paused have no current room key.
+        for (const p of this.sessions.values()) {
+          if (p.room?.mode==='private' && p.ws?.voiceEligible) this.state(p)
+        }
+      }
+    }
+    if (kind==='settings' && previous.matchEnabled && this.entryPaused('match')) {
+      const waiting=this.cancelQueues(matchPaused+'，已取消排队')
+      if (waiting.length) this.friends?.sync(waiting.map(p=>p.uid))
+    }
+    this.site?.changed()
   }
 
   dispose() {
@@ -113,27 +162,31 @@ export class Rooms {
 
   attach(ws, lanUrl, enabled = false, user) {
     let p
-    const helloTimeout = setTimeout(() => ws.close(4000, 'hello timeout'), 10000).unref()
+    const close=(code,reason)=>{
+      ws.monitor?.mark(ws,code===1013?'storage':'normal')
+      ws.close(code,reason)
+    }
+    const helloTimeout = setTimeout(() => close(4000, 'hello timeout'), 10000).unref()
     let credit = 32
     let last = Date.now()
     ws.on('error', () => ws.terminate())
     ws.on('message', (data, binary) => {
       if (ws.readyState !== WebSocket.OPEN) return
-      if (this.failed) return ws.close(1013,'storage unavailable')
+      if (this.failed) return close(1013,'storage unavailable')
       let limit
       try {
-        if (ws.accountKey && !this.accounts.auth.valid(ws.accountKey)) return ws.close(4003,'session expired')
+        if (ws.accountKey && !this.accounts.auth.valid(ws.accountKey)) return close(4003,'session expired')
         limit = this.moderation?.check(user?.uid)
-      } catch { return ws.close(1013,'storage unavailable') }
+      } catch { return close(1013,'storage unavailable') }
       if (limit==='active') {
         this.moderation.notice(ws,'active')
-        return ws.close(4003,'session expired')
+        return close(4003,'session expired')
       }
       const now = Date.now()
       credit = Math.min(32, credit + (now - last) / 80) - 1
       last = now
-      if (credit < 0) return ws.close(4008, 'rate limit')
-      if (binary) return ws.close(1003)
+      if (credit < 0) return close(4008, 'rate limit')
+      if (binary) return close(1003)
       let msg
       try {
         msg = JSON.parse(data.toString())
@@ -159,9 +212,11 @@ export class Rooms {
         }
         const welcome = () => {
           this.voice?.revoke(seat.old)
+          if (seat.old) this.monitor?.mark(seat.old,'normal')
           seat.old?.close(seat.handoff ? 4002 : 4001, 'session resumed')
+          if (ws.voiceEligible) ws.initialVoiceVersion=this.runtime?.voice().version
           send(ws, {type:'welcome',token:seat.token,lanUrl,...this.site?.welcome(ws),
-            ...(ws.voiceEligible && {voiceChat:this.voice.capability}),
+            ...(ws.voiceEligible && this.voice.enabled() && {voiceChat:this.voice.capability}),
             ...(seat.handoff && {handoff:true}), ...(seat.restored && {restored:true}),
             ...(enabled && {accounts:true,user:user ?? null})})
         }
@@ -169,7 +224,10 @@ export class Rooms {
           this.refresh(p.room,welcome)
           // A rolled-back handoff leaves the old credential valid. Let the
           // previous client retry it instead of clearing its session.
-          if (this.failed) seat.old?.close(1011,'storage unavailable')
+          if (this.failed && seat.old) {
+            this.monitor?.mark(seat.old,'storage')
+            seat.old.close(1011,'storage unavailable')
+          }
         } else {
           welcome()
           this.state(p)
@@ -183,7 +241,11 @@ export class Rooms {
         if (limit && (!p.room || limit==='departed') && msg?.type!=='ping') {
           return error(ws,'账号即将封禁，不能进入新牌局')
         }
-        this.command(p, msg)
+        try { this.command(p, msg) }
+        catch {
+          this.monitor?.fault('game')
+          error(ws,'游戏操作暂时无法处理，请稍后重试')
+        }
       }
     })
     ws.on('close', () => {
@@ -216,7 +278,7 @@ export class Rooms {
     }))
     const base = { ...common, mode: room.mode, variant: room.variant, code: room.code, round: room.round, players, seat }
     if (room.mode === 'private') {
-      if (p.ws?.voiceEligible) base.voiceRoom=this.voice.table(room).id
+      if (p.ws?.voiceEligible && this.voice.enabled()) base.voiceRoom=this.voice.table(room).id
       base.hostSeat = room.players.indexOf(room.host)
       base.waitFriends = !!room.waitFriends
       base.series = room.series.view(room.players, room.game?.phase === 'over')
@@ -345,6 +407,8 @@ export class Rooms {
   start(p, mode, variant = 'sichuan') {
     if (!this.canStart()) return error(p.ws,preparing)
     if (this.moderation?.restricted(p.uid)) return error(p.ws,'账号已受限，不能进入新牌局')
+    const paused=this.entryPaused(mode)
+    if (paused) return error(p.ws,paused)
     const queue = this.queues.find(q => q.variant === variant)
     if (!queue) return error(p.ws, '不支持该麻将玩法')
     let players = [p]
@@ -370,7 +434,7 @@ export class Rooms {
     const room = { code, mode, variant, players: [], round: 1, createdAt:Date.now() }
     if (mode === 'private') {
       room.host = p
-      room.series = new FriendSeries()
+      room.series = new FriendSeries(this.runtime?.read())
     }
     this.rooms.set(code, room)
     this.enter(room, players)
@@ -387,19 +451,22 @@ export class Rooms {
     this.refresh(room)
   }
 
+  cancelQueues(message) {
+    const waiting=this.queues.flatMap(queue=>[...queue.waiting])
+    for (const queue of this.queues) queue.waiting.clear()
+    for (const p of waiting) {
+      send(p.ws,{type:'siteNotice',message})
+      this.moderation?.updatedName(p)
+      this.state(p)
+    }
+    return waiting
+  }
+
   // One committed transition releases the entire waiting population. Calling
   // leave() here would refresh partially empty tables and could deal again.
   drainForMaintenance() {
     try {
-      for (const queue of this.queues) {
-        const waiting = [...queue.waiting]
-        queue.waiting.clear()
-        for (const p of waiting) {
-          send(p.ws,{type:'siteNotice',message:'准备维护，已取消匹配'})
-          this.moderation?.updatedName(p)
-          this.state(p)
-        }
-      }
+      this.cancelQueues('准备维护，已取消匹配')
       for (const room of this.rooms.values()) if (!active(room)) this.endForMaintenance(room)
       this.friends?.invites.clear()
       this.friends?.sync([...this.friends.presence.devices.keys()])
@@ -527,6 +594,8 @@ export class Rooms {
     }
     if (msg.type === 'rematch' && room.mode !== 'match') return error(p.ws, '仅匹配桌可重新匹配')
     if (room.mode === 'practice' || msg.type === 'rematch') {
+      const paused=this.entryPaused(room.mode)
+      if (paused) return error(p.ws,paused)
       this.leave(p)
       if (this.failed) return
       return this.start(p, room.mode, room.variant)

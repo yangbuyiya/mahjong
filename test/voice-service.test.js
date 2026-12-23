@@ -56,6 +56,71 @@ function fixture(t,store) {
   return {rooms,service,game,connect,request,start,advance(ms,sweep=true){now+=ms;if (sweep) service.prune()}}
 }
 
+test('两桌汇总含只听，忽略待接、接管与过期成员，查询不触发清扫或账号续验',t=>{
+  const {game,connect,request,start,service,advance,rooms}=fixture(t)
+  const friend=connect(),third=connect()
+  friend.frame('join',{code:game.last('state').code})
+  third.frame('create')
+  const a=start(request(game)), b=start(request(friend)), c=start(request(third))
+  a.frame('mic',{mic:true})
+  const pending=new Socket()
+  service.hub.clients.add(pending)
+  service.attach(pending)
+  const events=[a,b,c].map(p=>p.events.length)
+  const [player]=rooms.sessions.values()
+  player.uid=1
+  const auth=t.mock.fn(()=>false)
+  rooms.accounts={auth:{valid:auth}}
+  assert.deepEqual(service.summary(),{participants:3,rooms:2})
+  assert.equal(auth.mock.callCount(),0)
+  assert.deepEqual([a,b,c].map(p=>p.events.length),events)
+  delete player.uid
+  connect(friend.last('welcome').token)
+  assert.deepEqual(service.summary(),{participants:2,rooms:2})
+  advance(5000)
+  a.frame('renew',{seq:1})
+  advance(5000,false)
+  assert.deepEqual(service.summary(),{participants:1,rooms:1})
+  assert.equal(service.active.size,2)
+  service.prune()
+  assert.equal(service.active.size,1)
+})
+
+test('关闭与快速重开之间不接受授权、续期、协商或旧代次，关闭不触及游戏计时',t=>{
+  const {game,connect,request,start,service,rooms}=fixture(t)
+  const friend=connect()
+  const {code,round}=game.last('state')
+  friend.frame('join',{code})
+  game.frame('fillBots',{code,round})
+  let v={enabled:true,available:true,version:1}
+  rooms.runtime={voice:()=>v}
+  const pending=new Socket()
+  service.hub.clients.add(pending)
+  service.attach(pending)
+  const a=start(request(game)),ticket=request(friend)
+  const {deadline,timer}=rooms.rooms.get(code)
+  const previous=v
+  v={...v,version:2,enabled:false}
+  a.frame('renew',{seq:1})
+  assert.equal(a.last('renew'),undefined)
+  assert.equal(request(game),undefined)
+  rooms.runtimeChanged('voice',previous)
+  assert.equal(pending.code,4410)
+  assert.equal(service.pending.size,0)
+  assert.equal(service.active.size,0)
+  assert.equal(service.tickets.size,0)
+  assert.equal(game.listenerCount('pong'),0)
+  assert.equal(rooms.rooms.get(code).deadline,deadline)
+  assert.equal(rooms.rooms.get(code).timer,timer)
+  v={...v,version:3,enabled:true}
+  rooms.runtimeChanged('voice',{enabled:false})
+  assert.equal(start(ticket).code,4403)
+  game.frame('voiceTicket',{code,round,request:'stale',version:1})
+  assert.equal(game.last('voiceTicket').ticket,undefined)
+  assert.equal(service.active.size,0)
+  assert.equal(start(request(game)).last('joined').members[0].mic,false)
+})
+
 test('原房号重新分配、同名代打及同页重复入场不复用票据',t=>{
   const {service,rooms,game,request,start}=fixture(t)
   const ticket=request(game)

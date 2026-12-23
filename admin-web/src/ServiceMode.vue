@@ -9,7 +9,7 @@ import { useServiceMode } from './useServiceMode'
 import MaintenanceDialog from './MaintenanceDialog.vue'
 
 defineProps<{superAdmin:boolean}>()
-const {data,error,load,loading,action,busy,pending,issue,message,form,close,review,submit} = useServiceMode()
+const {data,error,load,loading,action,busy,pending,issue,message,form,close,review,submit,reset} = useServiceMode()
 const attempt = computed(()=>data.value?.attempt)
 const blocked = computed(()=>busy.value || !data.value?.clear || data.value.blocker!==null)
 const preparing = computed(()=>data.value?.phase==='preparing')
@@ -40,7 +40,7 @@ watch([issue,message],()=>{ if (issue.value || message.value) window.scrollTo(0,
             <p class="muted">{{ data.expectedAt && data.now>=data.expectedAt?'已过预计时间，维护仍在进行。':'到点不会自动开放。' }}</p>
           </div>
         </div>
-        <p v-if="data.phase==='open'" class="info muted">玩家可正常开局。准备维护会取消匹配，结束等待房间，保留已开局的当前单局。</p>
+        <p v-if="data.phase==='open'" class="info muted">开局仍受各入口设置限制。准备维护会取消匹配，结束等待房间，保留已开局的当前单局。</p>
         <p v-else-if="preparing" class="info muted">已暂停新局。在局玩家可以打完当前单局。</p>
         <p v-else class="info muted">玩家只能查看维护提示，等待手动恢复开放。</p>
       </template>
@@ -78,7 +78,9 @@ watch([issue,message],()=>{ if (issue.value || message.value) window.scrollTo(0,
         <div class="panel-head"><div>
           <h2>{{ data.phase==='open'?'准备维护':'调整玩家提示' }}</h2>
           <p class="muted">维护说明与预计恢复时间将对所有玩家公开。</p>
-        </div></div>
+        </div>
+          <ElButton v-if="data.phase==='open' && data.defaults" :disabled="busy || loading" @click="reset">重填默认值</ElButton>
+        </div>
         <form class="controls" @submit.prevent="review(data.phase==='open'?'prepare':'update')">
           <label class="text">维护说明（{{ length(form.text) }} / 120）
             <input v-model="form.text" aria-label="维护说明" :disabled="pending" placeholder="填写维护原因与安排">

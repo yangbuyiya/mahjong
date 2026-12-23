@@ -6,6 +6,7 @@ import {
   readSync, readdirSync, realpathSync, rmdirSync, statfsSync, unlinkSync,
 } from 'node:fs'
 import { dirname, join, relative, resolve } from 'node:path'
+import { verifyRuntime } from './runtime-store.js'
 
 const sqlite=process.getBuiltinModule('node:sqlite')
 const {file,identity,kind,row,allowBackup,reserve}=workerData
@@ -83,6 +84,7 @@ function validate(db,id) {
   try {
     const missing=db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?")
     if (!tables.every(table=>missing.get(table))) reject('schema')
+    try { verifyRuntime(db) } catch { reject('schema') }
     // A published file must belong to this very task, even if other valid
     // SQLite files exist in the directory. No application initializer runs.
     if (id && !db.prepare("SELECT 1 FROM admin_db_jobs WHERE id=? AND type='backup' AND status='running'").get(id)) reject('replaced')

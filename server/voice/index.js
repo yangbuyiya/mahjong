@@ -8,7 +8,10 @@ const denied = {error:'语音连接已失效，请在当前好友房重试'}
 
 function send(ws,data) {
   if (ws.readyState!==WebSocket.OPEN) return
-  if (ws.bufferedAmount>256*1024) return ws.terminate()
+  if (ws.bufferedAmount>256*1024) {
+    ws.monitor?.mark(ws,'overflow')
+    return ws.terminate()
+  }
   ws.send(JSON.stringify(data))
 }
 
@@ -20,7 +23,7 @@ export class VoiceService {
   tickets = new Map()
   issued = new WeakMap()
   active = new Map()
-  pending = 0
+  pending = new Set()
 
   constructor(rooms,config,now=Date.now) {
     this.rooms=rooms
@@ -39,8 +42,27 @@ export class VoiceService {
     return table
   }
 
+  enabled() {
+    const voice=this.rooms.runtime?.voice()
+    return !voice || (voice.available && voice.enabled)
+  }
+
+  // Never consult auth.valid here: the regular sweeper handles revocations.
+  // A dashboard refresh must not revoke a session or broadcast a roster.
+  summary() {
+    const now=this.now(), tables=new Set()
+    let participants=0
+    for (const peer of this.active.values()) {
+      if (peer.expires<=now || peer.gameExpires<=now || peer.ws.readyState!==WebSocket.OPEN ||
+          peer.game.readyState!==WebSocket.OPEN || peer.player.ws!==peer.game || peer.player.room!==peer.room) continue
+      participants++
+      tables.add(peer.table)
+    }
+    return {participants,rooms:tables.size}
+  }
+
   seated({room,player,game,memberId}) {
-    if (this.rooms.failed || this.rooms.site?.blocked() || !room || room.mode!=='private' || this.rooms.rooms.get(room.code)!==room ||
+    if (!this.enabled() || this.rooms.failed || this.rooms.site?.blocked() || !room || room.mode!=='private' || this.rooms.rooms.get(room.code)!==room ||
         player.room!==room || player.bot || player.memberId!==memberId || !room.players.includes(player) ||
         !game?.voiceEligible || player.ws!==game || game.readyState!==WebSocket.OPEN) return false
     if (!player.uid) return true
@@ -57,7 +79,14 @@ export class VoiceService {
     const request=typeof msg.request==='string' && /^[a-zA-Z0-9_:-]{1,64}$/.test(msg.request) ? msg.request : ''
     const reply={type:'voiceTicket',request}
     const seat={room,player,game,memberId}
-    if (!request || !fields(msg,'type','code','round','request') || !this.seated(seat) ||
+    const current=this.rooms.runtime?.voice()?.version ?? 0
+    if (!this.enabled()) return {...reply,error:'实时语音已暂停'}
+    // Old pages do not send a generation. Pin them to their hello so an
+    // automatic retry cannot cross a close/reopen while that page is live.
+    const legacy=game?.initialVoiceVersion===undefined || game.initialVoiceVersion===current
+    const shape=(legacy && fields(msg,'type','code','round','request')) ||
+      (msg.version===current && fields(msg,'type','code','round','request','version'))
+    if (!request || !shape || !this.seated(seat) ||
         room.code!==msg.code || room.round!==msg.round || this.active.has(game)) return {...reply,...denied}
     this.clearTicket(game)
     const ticket=id()
@@ -74,7 +103,7 @@ export class VoiceService {
   }
 
   upgrade(req,socket,head,accountKey) {
-    if (!this.config.allowed(req) || this.pending>=128 || this.rooms.failed) {
+    if (!this.config.allowed(req) || !this.enabled() || this.pending.size>=128 || this.rooms.failed) {
       return socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n')
     }
     this.hub.handleUpgrade(req,socket,head,ws=>this.attach(ws,accountKey))
@@ -82,32 +111,37 @@ export class VoiceService {
 
   attach(ws,accountKey) {
     let peer, credit=64, last=this.now()
-    this.pending++
-    const timeout=setTimeout(()=>ws.close(4403,'join timeout'),5000).unref()
+    this.rooms.monitor?.track(ws,'voice')
+    this.pending.add(ws)
+    const close=(code,reason)=>{
+      ws.monitor?.mark(ws,'normal')
+      ws.close(code,reason)
+    }
+    const timeout=setTimeout(()=>close(4403,'join timeout'),5000).unref()
     ws.on('error',()=>ws.terminate())
     ws.on('close',()=>{
       clearTimeout(timeout)
       if (peer) this.remove(peer)
-      else this.pending--
+      else this.pending.delete(ws)
     })
     ws.on('message',(data,binary)=>{
       if (ws.readyState!==WebSocket.OPEN) return
       const now=this.now()
       credit=Math.min(64,credit+Math.max(0,now-last)*0.016)-1
       last=now
-      if (binary || credit<0) return ws.close(binary ? 1003 : 4408)
+      if (binary || credit<0) return close(binary ? 1003 : 4408)
       try {
         const msg=JSON.parse(data.toString())
         if (!peer) {
           peer=this.join(ws,msg,accountKey,now)
-          if (!peer) return ws.close(4403,'join denied')
+          if (!peer) return close(4403,'join denied')
           clearTimeout(timeout)
-          this.pending--
+          this.pending.delete(ws)
           return
         }
         this.receive(peer,msg,now)
       } catch {
-        ws.close(4400,'invalid voice message')
+        close(4400,'invalid voice message')
       }
     })
   }
@@ -208,7 +242,11 @@ export class VoiceService {
     for (const other of table.peers.values()) other.pairs.delete(peer.id)
     table.version++
     this.broadcast(table)
-    peer.ws.close(code)
+    if (peer.ws.readyState===WebSocket.OPEN) {
+      const expired=Math.min(peer.expires,peer.gameExpires)<=this.now()
+      peer.ws.monitor?.mark(peer.ws,expired?'timeout':'normal')
+      peer.ws.close(code)
+    }
   }
 
   revoke(game) {
@@ -224,13 +262,18 @@ export class VoiceService {
     for (const peer of this.active.values()) if (!this.valid(peer,now)) this.remove(peer)
   }
 
-  reset() {
+  reset(paused=false) {
     for (const peer of this.active.values()) peer.game.off('pong',peer.pong)
     this.tables=new WeakMap()
     this.tickets.clear()
     this.issued=new WeakMap()
     this.active.clear()
-    for (const ws of this.hub.clients) ws.terminate()
+    this.pending.clear()
+    for (const ws of this.hub.clients) {
+      ws.monitor?.mark(ws,this.rooms.failed?'storage':'normal')
+      if (paused) ws.close(4410,'voice paused')
+      else ws.terminate()
+    }
   }
 
   close() {

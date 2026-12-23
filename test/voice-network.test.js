@@ -7,6 +7,9 @@ import { test } from 'node:test'
 import { WebSocket } from 'ws'
 import { createServer } from '../server/index.js'
 import { voiceConfig, voiceEnvironment } from '../server/voice/config.js'
+import { runtimeAdmin } from '../scripts/runtime-admin.js'
+import { execFile } from 'node:child_process'
+import { promisify } from 'node:util'
 
 const origin='http://127.0.0.1'
 const turnUrls=['turn:relay.example.test:3478?transport=udp']
@@ -97,8 +100,64 @@ async function setup(t,{voice={},accounts=false,timings,persistent=false}={}) {
     return {...peer,joined,id:joined.id,renew}
   }
   return {url,base,game,post,account,participate,dbPath,dir,voice:cookie=>connect('/voice',cookie),
+    admin:()=>runtimeAdmin(base,dbPath,()=>code),
     advance(ms){now+=ms}, expireLogin(){accountClock+=31*86400000}}
 }
+
+const probe=base=>promisify(execFile)(process.execPath,['deploy/probe.mjs',base,'--voice'],{timeout:12000})
+
+test('语音控制按提交代次停止进行中和待接信令，准备维护中的牌桌仍可继续',{timeout:30000},async t=>{
+  const app=await setup(t,{accounts:true,persistent:true,voice:{policy:'relay',turnUrls,turnSecret}})
+  const operator=await app.admin()
+  assert.match((await probe(app.base)).stdout,/策略 relay/)
+  const [a,b,c,d]=await Promise.all([app.game(await app.account()),app.game(),app.game(),app.game()])
+  const {code,round}=await a.action('create',{variant:'hongzhong'})
+  for (const guest of [b,c,d]) await guest.action('join',{code})
+  const state=await a.action()
+  const active=await app.participate(a), unused=await b.ticket(), pending=await app.voice()
+  const info=await operator.read('voice')
+  assert.deepEqual([info.participants,info.rooms,info.voiceConnections,info.policy],[1,1,2,'relay'])
+  assert.doesNotMatch(JSON.stringify(info),/credential|ticket|turn:|example.test|memberId|voiceRoom/)
+  await operator.mode('prepare',{message:'准备中',expectedAt:String(Date.now()+600000)})
+  assert.equal((await active.renew()).members.length,1)
+  await operator.toggle(false)
+  assert.equal(await active.closed,4410)
+  assert.equal(await pending.closed,4410)
+  assert.ok((await b.ticket()).error)
+  const update=await a.wait('siteUpdate',m=>m.site.entries?.voice?.enabled===false)
+  assert.equal(update.site.mode.phase,'preparing')
+  assert.equal((await operator.read('voice')).participants,0)
+  await assert.rejects(once(new WebSocket(app.url+'/voice',{origin:app.base}),'open'),/403/)
+  assert.match((await probe(app.base)).stdout,/后台暂停/)
+  await operator.mode('cancel')
+  const denied=await app.game()
+  assert.equal(denied.welcome.voiceChat,undefined)
+  assert.equal(denied.welcome.site.entries.voice.enabled,false)
+  await operator.toggle(true)
+  const after=await a.action()
+  assert.equal(after.deadline,state.deadline)
+  assert.equal(after.id,state.id)
+  assert.notEqual(after.voiceRoom,state.voiceRoom)
+  assert.equal((await operator.read('voice')).participants,0)
+  const replay=await app.voice()
+  replay.send('join',{ticket:unused.ticket})
+  assert.equal(await replay.closed,4403)
+  assert.ok((await b.ticket()).error)
+  assert.ok((await b.ticket({version:info.version})).error)
+  const permitted=(await operator.read('voice')).version
+  const fresh=await app.voice()
+  fresh.send('join',{ticket:(await b.ticket({version:permitted})).ticket})
+  assert.equal((await fresh.wait('joined')).members[0].mic,false)
+  await a.action('act',{id:state.id,action:{type:'discard',tile:state.game.hand[0]}})
+  assert.notEqual(a.state().id,state.id)
+})
+
+test('语音巡检区分自动策略和部署缺失',{timeout:20000},async t=>{
+  const direct=await setup(t)
+  assert.match((await probe(direct.base)).stdout,/策略 auto/)
+  const disabled=await setup(t,{voice:null})
+  await assert.rejects(probe(disabled.base),/语音部署不可用/)
+})
 
 test('配置仅允许显式启用和安全来源，强制中转缺少授权时不降级',()=>{
   assert.equal(voiceEnvironment({}),null)

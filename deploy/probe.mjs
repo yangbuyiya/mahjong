@@ -53,7 +53,7 @@ function checkLobby() {
         const msg = JSON.parse(data)
         if (msg.type === 'welcome') welcome = msg
         if (msg.type === 'state' && msg.screen === 'lobby' && welcome) {
-          resolve({voice:welcome.voiceChat,phase:welcome.site?.mode?.phase})
+          resolve({voice:welcome.voiceChat,control:welcome.site?.entries?.voice,phase:welcome.site?.mode?.phase})
           ws.close()
         }
       } catch (err) {
@@ -88,7 +88,7 @@ function checkVoice() {
 try {
   await checkPage('/healthz', 'application/json')
   await checkPage('/', 'text/html')
-  const {voice,phase} = await checkLobby()
+  const {voice,control,phase} = await checkLobby()
   const maintaining=phase==='maintenance'
   console.log(`${site.origin} 健康检查、首页及 ${secure ? 'WSS' : 'WS'} ${maintaining?'维护通道':'大厅'}通信通过`)
   if (options.includes('--admin')) {
@@ -97,9 +97,13 @@ try {
     console.log('管理页面和公开状态接口可达。此项不读取凭据，不验证管理员权限。')
   }
   if (options.includes('--voice')) {
-    if (!voice && !maintaining) throw new Error('未启用语音，请检查 voice.env 和访问域名')
-    await checkVoice()
-    console.log(maintaining?'维护期间语音入口已拒绝无效票据。':`语音信令入口通过，策略 ${voice.policy}，${voice.turn ? '已配置' : '未配置'}中转。实际音频还需双端验证。`)
+    if (maintaining) console.log('正式维护中，语音暂停，恢复后再验证信令。')
+    else if (control?.enabled===false) console.log('全服语音已由后台暂停，恢复后再验证信令。')
+    else {
+      if (!voice) throw new Error('语音部署不可用，请检查 voice.env 和访问域名')
+      await checkVoice()
+      console.log(`语音信令入口通过，策略 ${voice.policy}，${voice.turn ? '已配置' : '未配置'}中转。实际音频还需双端验证。`)
+    }
   }
 } catch (err) {
   console.error('巡检失败，' + err.message)

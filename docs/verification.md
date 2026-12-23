@@ -2,6 +2,50 @@
 
 Windows 上使用 Node.js 26.13.0、Chrome 和独立 WebSocket 会话验证。可由项目根目录执行 `npm test` 及 `npm run test:browser -- --screenshots` 复测。脚本用临时端口，浏览器验收需要 Chrome。
 
+## 2.0.5 系统监控、语音管理与系统设置
+
+2026-12-23 在 Windows 本机使用 Node.js 26.13.0、Chrome 159、临时数据库、测试账号和模拟音源验证。参见[操作说明](admin-ui.md#v205-系统监控语音管理与系统设置)、[升级与回退](deployment-2.0.5.md)和 [OpenSpec 清单](../openspec/changes/add-admin-monitoring-voice-and-settings/tasks.md)。
+
+| 范围 | 本机结果 |
+| --- | --- |
+| 服务端 | `npm test -- --test-concurrency=3` 通过 350 项，无失败或跳过。覆盖设置迁移、无库及游客状态、异常降级、请求去重、授权复查、提交后推送失败与审计回滚。首次运行有一处 Windows 临时目录清理报 EPERM，改为异步有限重试后全量通过 |
+| 监控 | 进程差分、连接计数与概览一致。覆盖断线去重、存储故障及 60 分钟窗口。超限、截断、链接、时间异常、过期及恢复用临时文件模拟，另测 Windows 命名管道被拒。故意挂起采集读取，三种角色持续查询期间，在线备份校验、练习托管出牌、结算入账及健康检查通过 |
+| 后台 | `npm run build:admin`、`npm run test:admin`、`node scripts/admin-site-ui-check.js --screenshots` 及 `node scripts/admin-runtime-ui-check.js --screenshots` 通过。覆盖 13 个菜单、手机抽屉、撤权清屏、自动刷新不续期、两人提交冲突、维护草稿、洛杉矶时区显示北京时间和复核焦点 |
+| 桌面与手机尺寸 | 1366 × 768 监控页下滚 286 像素，360 × 844 下滚 637 像素。1050 × 500 设置页下滚 366 像素。邮件页桌面及手机分别下滚 1045、2605 像素。滚动前后保持窗口尺寸，顶栏位置不变 |
+| 玩家与语音 | `npm run test:account`、`test:friends`、`test:handoff`、`test:series`、`test:voice`、`test:voice-chat`，以及 `node scripts/site-player-check.js`、`node scripts/loading-check.js` 通过。覆盖排队和结算入口更新、原桌续局、双向模拟音频、停话、迟到授权释放、手动只听重入、失联保护及强制中转失败。并跑时构建与部分浏览器用例曾中断或超时，错开后通过 |
+| 主机与中转 | Git Bash 执行 `scripts/test-monitor.sh` 和 `scripts/test-turn.sh`，固定样本与模拟系统服务验证差分、缺项、重置、超时、回环计量、重复安装、停用和卸载。核对 amd64、arm64 中转归档和启动参数。未连接线上中转 |
+| 离线发布 | `deploy\pack.cmd` 和 `deploy\pack.cmd --offline` 两次构建的 Linux amd64 应用层 1,658 个文件内容一致。核对源码、镜像及采集组件校验值，应用层未带私有配置、采集样本或数据库。`.run --check` 通过，`scripts/test-offline.sh` 单包 37 项、与 v2.0.4 双包 6 次模拟安装通过 |
+| 升级与恢复 | 将两版实际应用层交给 `scripts/admin-upgrade-check.js`，用 Node.js 24.24.0 在隔离目录模拟命名卷及同目录绑定。原授权、战绩、备份计划、维护周期、语音策略与独立修订保留。验证临时关闭账号、旧库恢复、新版三类副本、隔离回退、再次升级、手动恢复及开关继续生效 |
+
+**原始视窗截图**　[监控首屏](screenshots/admin-monitoring.png) · [滚动后](screenshots/admin-monitoring-bottom.png) · [手机监控](screenshots/admin-monitoring-mobile.png) · [语音](screenshots/admin-voice.png) · [手机语音](screenshots/admin-voice-mobile.png) · [设置](screenshots/admin-settings.png) · [手机设置](screenshots/admin-settings-mobile.png) · [手机滚动后](screenshots/admin-settings-bottom-mobile.png)。主机和 Coturn 未接入，另用模拟响应验证读数、过期和错误提示。
+
+**仍待实测**　未操作目标服务器。CentOS 7 旧内核、真实 systemd 与 Docker、独立 Coturn 4.19.2、异网 HTTPS 电脑及实体手机通话、真实三角色与测试牌桌验收，保留在清单第 8 组。
+
+## 2.0.4 全服公告与维护
+
+2026-12-23 在 Windows、Node.js 26.13.0、Chrome 159 和 Edge 上验证。使用临时 SQLite、测试账号、模拟邮件和本地音源。见[后台操作](admin-ui.md#v204-全服公告与维护)、[升级与回退](deployment-2.0.4.md)和 [OpenSpec 任务](../openspec/changes/add-admin-announcements-and-maintenance/tasks.md)。
+
+| 检查 | 本机结果 |
+| --- | --- |
+| `npm test` | 331 项通过，失败和跳过均为 0。覆盖公告定时、撤回、更正、审计与权限、清桌、结算、维护前备份、失败与取消。临时库文件被 Windows 短暂占用时，测试清理会重试 |
+| `npm run build:admin`、`npm run test:admin` | 类型检查和构建通过。Chrome 与 Edge 覆盖同桌通话时发布与撤回、禁止提前确认、取消后继续出牌，以及前几期的管理功能。一次并行运行中 Edge 解封后登录断言失败，补充状态码检查后单独复测通过，首次原因未确定 |
+| `node scripts/admin-site-ui-check.js --screenshots` | 临时库和真实本地服务，桌面与 360 像素触屏模拟。三种角色、北京时间排期、编辑冲突、撤权清屏、清桌确认、在线备份、维护页和手动恢复通过。在线游客只重连一次 |
+| 后台侧栏 | 分别用 v2.0.4 首包和侧栏调整版在本地打开维护页。保持 1366×950 窗口，页面高 1054 像素，滚动 104 像素前后，两版侧栏底部均位于窗口第 950 像素。桌面截图记录[首屏](screenshots/admin-service-mode.png)和[滚到底部](screenshots/admin-service-mode-bottom.png)，不拼接或临时加高。调整版另测 1100×500、1366×1200 和 360 像素手机抽屉，矮窗口可以单独滚动菜单 |
+| `node scripts/site-player-check.js --screenshots` | 多标签与跨账号去重、过期与撤回、减少动画、维护断网重连均通过。部分账号和维护消息由脚本模拟。两端在本地 WebRTC 通话时核对出牌、计时、焦点和语音，单房通知与全服通知可并存 |
+| 管理顶栏 | 修复前「全服维护」滚动 104 像素后顶栏移至 −104 像素。修复后顶栏始终位于窗口顶部。「邮件管理」[电脑首屏](screenshots/admin-mail-top.png)与[下滚 1045 像素](screenshots/admin-mail-bottom.png)均为 1440×940，[手机模拟首屏](screenshots/admin-mail-mobile-top.png)与[下滚 2605 像素](screenshots/admin-mail-mobile-bottom.png)均为 360×820。两组均验证退出按钮可点击、日期框定位后未被遮挡 |
+| 既有功能 | `npm run test:account`、`test:friends`、`test:handoff`、`test:series`、`test:voice`、`test:voice-chat` 和 `node scripts/loading-check.js` 均通过 |
+| 本机 HTTPS | Nginx 1.30.9 和临时证书下，WSS 大厅和受限维护握手均通过。正式维护期间游戏账号接口受限、无效语音票据被拒，管理员仍可重新登录并恢复。删除临时库的维护状态行后，健康检查与游戏账号接口均返回 503 |
+| 进程中断 | 子进程在备份文件发布后、终态提交前退出。重启仍处于准备阶段，需要重新确认。备份失败提醒使用模拟邮件，未核验真实收件 |
+| OpenSpec | `openspec validate --all --strict --no-interactive` 通过 20 项 |
+
+**安装包与挂载**　分别执行 `deploy\pack.cmd` 和 `deploy\pack.cmd --offline`，两套 Linux amd64 应用层的 1,654 个文件逐一比对一致。核对了 SHA-256、`.run --check`、服务端代码、前端资源和巡检脚本，应用层未含环境配置、数据库或备份。Git Bash 执行 `bash scripts/test-offline.sh release/mahjong-2.0.4-amd64.run`，单包 28 项通过。加上第二个参数 `release/mahjong-2.0.3-amd64.run` 后，命名卷与同目录绑定各完成升级、回退、再升级共 6 次安装调用。此处使用模拟 Docker。
+
+**实际应用层**　从两个版本的安装包提取应用，在 Windows 使用与镜像对应的 Node.js 24.24.0 运行 `scripts/admin-upgrade-check.js <2.0.3的app目录> <2.0.4的app目录>`。临时目录 `volume/_data` 和 `majinag/data` 均通过准备和正式维护时重启、隔离回退、再升级、公告与备份核对、手动恢复和三种副本的隔离恢复。回退的 v2.0.3 会直接允许玩家访问，因此演练只监听本机，实际回退必须先在代理层限制玩家访问。同一 Node.js 版本下另有 22 项管理、维护与同步专项测试通过。
+
+**脱敏截图**　[电脑公告编辑与预览](screenshots/admin-announcements.png) · [手机公告编辑与预览](screenshots/admin-announcements-mobile.png) · [手机清桌确认](screenshots/admin-service-ready-mobile.png) · [正式维护](screenshots/admin-service-mode.png) · [手机维护后台](screenshots/admin-service-mode-mobile.png) · [大厅轮播](screenshots/site-notice-lobby.png) · [局内通知](screenshots/site-notice-table.png) · [玩家维护页](screenshots/site-maintenance-mobile.png)。截图中的文字、编号和时间均为演练数据。
+
+**待实测**　尚未在获授权的 HTTPS 测试环境使用真实 Docker 和实体手机联测。需核对定时公告、撤回与去重、在局清桌、备份失败邮件实收与取消、备份通过后切换维护、重启、后台登录和手动恢复后跨端返回大厅。保留任务 7.4 待验收。
+
 ## 2.0.3 管理后台三期
 
 2026-12-23 在 Windows、Node.js 26.13.0、Chrome 和 Edge 上验证。使用本机临时 SQLite、虚拟账号和模拟邮件传输，未读取生产配置或连接线上服务。见[升级与回退](deployment-2.0.3.md)、[数据库管理](admin-database.md)、[邮件管理](admin-mail.md)和 [OpenSpec 任务](../openspec/changes/add-admin-database-and-mail/tasks.md)。

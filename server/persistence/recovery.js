@@ -53,19 +53,24 @@ export function releaseAbsent(room,seats,online) {
 
 // Discard uncommitted in-memory changes on I/O failure. Reconnect clients
 // only to the last durable state. Never retry the player command itself.
-export function storageFault(service) {
+export function storageFault(service,retrying=false) {
   if (service.failed) return
   service.failed = true
+  if (!retrying) service.monitor?.fault('storage')
   console.error('牌局保存失败，正在从已提交的记录恢复，请检查数据卷')
-  for (const player of service.sessions.values()) player.ws?.close(1011,'storage unavailable')
+  for (const player of service.sessions.values()) if (player.ws) {
+    service.monitor?.mark(player.ws,'storage')
+    player.ws.close(1011,'storage unavailable')
+  }
   service.dispose()
   service.retry = setTimeout(()=>{
     try {
       restoreTables(service)
       service.failed = false
     } catch {
+      service.monitor?.fault('game')
       service.failed = false
-      storageFault(service)
+      storageFault(service,true)
     }
   },2000).unref()
 }

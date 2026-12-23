@@ -17,7 +17,7 @@ for arg in "$@"; do
       tag=$arg ;;
   esac
 done
-tag=${tag:-${IMAGE_TAG:-2.0.4}}
+tag=${tag:-${IMAGE_TAG:-2.0.5}}
 image=${IMAGE_NAME:-mahjong}:$tag
 if (( !local_image )); then
   image=${ALIYUN_REGISTRY:-registry.cn-hangzhou.aliyuncs.com}/${NAMESPACE:-yby6}/$image
@@ -35,6 +35,19 @@ fi
 env_file=${MAHJONG_ACCOUNT_ENV:-${MAHJONG_DEFAULT_ACCOUNT_ENV:-/etc/mahjong/account.env}}
 # Keep the array nonempty for Bash 4.2 with set -u.
 create_options=(--restart unless-stopped -p 127.0.0.1:13000:3000)
+# 安装器在专属目录外维护 root 拥有的标记。只挂载该目录，不挂载宿主机管理接口。
+monitor=/var/lib/mahjong-monitor
+if [[ -f $monitor.owner && ! -L $monitor.owner && $(stat -c '%u:%a' "$monitor.owner") == 0:644 ]] &&
+   read -r magic enabled uid gid origin manifest < "$monitor.owner" &&
+   [[ $magic == mahjong-monitor-v1 && $enabled == enabled && $uid =~ ^[1-9][0-9]*$ &&
+      $gid =~ ^[1-9][0-9]*$ && $origin =~ ^[0-9a-f]{64}$ && $manifest =~ ^[0-9a-f]{64}$ ]]; then
+  if [[ -d $monitor && ! -L $monitor && $(stat -c '%u:%g:%a' "$monitor") == "$uid:$gid:755" ]]; then
+    create_options+=(--mount "type=bind,src=$monitor,dst=/run/mahjong-monitor,readonly")
+    echo '只读挂载主机采集目录。'
+  else
+    echo '主机采集目录异常，跳过监控挂载。' >&2
+  fi
+fi
 if [[ -n ${MAHJONG_ACCOUNT_ENV:-} || -e $env_file || -L $env_file ]]; then
   [[ $env_file == /* && -f $env_file && -r $env_file ]] || {
     echo '请为 MAHJONG_ACCOUNT_ENV 指定服务器上可读的绝对文件路径' >&2; exit 2;

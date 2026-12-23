@@ -88,6 +88,27 @@ async function mock({ctx,viewport=desktop,items=[],state=mode(),room='',blocked=
   return f
 }
 
+async function entryGates() {
+  const entries={version:2,createEnabled:true,matchEnabled:false,practiceEnabled:true}
+  const f=await mock({first:{entries}})
+  const {p}=f
+  await visible(p,'[data-do=match]:disabled')
+  assert.ok(await p.isEnabled('[data-do=practice]'))
+  f.push([],mode(),{entries:{...entries,version:3,matchEnabled:true,practiceEnabled:false},parts:2,part:0})
+  await visible(p,'[data-do=practice]:disabled')
+  f.push([],mode('preparing'),{entries})
+  await visible(p,'[data-do=create]:disabled')
+  f.send(update(f.seq-1,[],mode(),{entries:{...entries,version:3,matchEnabled:true,practiceEnabled:false},parts:2,part:1}))
+  assert.ok(await p.isDisabled('[data-do=practice]'))
+  f.push([],mode(),{entries})
+  await visible(p,'[data-do=practice]:enabled')
+  assert.ok(await p.isDisabled('[data-do=match]'))
+  assert.ok(await p.isEnabled('[data-do=create]'))
+  assert.ok(f.sent.every(m=>['hello','ping','siteSync'].includes(m.type)))
+  await p.close()
+  console.log('✓ 同阶段切换入口、旧分批失效、准备取消后保留独立限制，不重放排队请求')
+}
+
 async function banners() {
   const a=item('签到',{title:'午间活动',kind:'update'}),b=item('周末',{title:'周末约局时间提醒'})
   const f=await mock({items:[a],first:{parts:2,part:0}})
@@ -377,7 +398,7 @@ try {
   await once(server,'listening')
   url='http://127.0.0.1:'+server.address().port
   browser=await chromium.launch({channel:'chrome',args:['--enable-unsafe-swiftshader','--no-proxy-server','--use-fake-device-for-media-stream']})
-  for (const scenario of [atTable,banners,popups,maintenance]) {
+  for (const scenario of [atTable,entryGates,banners,popups,maintenance]) {
     const filter=process.argv.find(v=>v.startsWith('--only='))
     if (!filter || filter==='--only='+scenario.name) await scenario()
   }

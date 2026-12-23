@@ -17,6 +17,7 @@ export const actions = {
   notice_withdraw:'撤回公告', notice_start:'公告定时生效', notice_expire:'公告到期下架',
   mode_prepare:'开始准备维护', mode_update:'更新维护提示', mode_confirm:'确认维护前备份',
   mode_cancel:'取消准备维护', mode_reopen:'恢复开放', mode_enter:'进入正式维护',
+  settings_save:'保存系统设置', voice_toggle:'切换全服语音',
 }
 export const outcomes = {success: '成功', failure: '失败', denied: '拒绝'}
 export const reasons = {
@@ -37,6 +38,7 @@ export const reasons = {
   notice_conflict:'公告已变化', notice_time:'公告时间无效', notice_content:'公告内容无效', notice_channels:'未选择展示渠道',
   mode_conflict:'维护状态已变化', mode_busy:'尚未清桌或正在恢复', mode_time:'预计恢复时间无效',
   mode_message:'维护说明无效', mode_job:'维护前备份正在执行',
+  runtime_conflict:'设置已更新', voice_unavailable:'语音部署不可用',
 }
 export const servicePhases = {open:'正常开放', preparing:'准备维护', maintenance:'正式维护'}
 export type ServicePhase = keyof typeof servicePhases
@@ -57,6 +59,7 @@ export interface AuditRecord {
   jobId?: string | null; phase?: 'accepted' | 'completed' | null
   noticeId?: string | null; edition?: number | null; cycle?: string | null
   fromPhase?: ServicePhase | null; toPhase?: ServicePhase | null
+  runtime?:{version:number;fields:import('./runtime').Field[];differences:Record<string,[number,number]>}
 }
 export interface AuditPage extends Page<AuditRecord> { snapshot?: number }
 interface Stats {

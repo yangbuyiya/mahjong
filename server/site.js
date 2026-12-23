@@ -2,7 +2,10 @@
 // current set. It is deliberately independent of the table state machine.
 function send(ws,data) {
   if (ws.readyState!==1) return
-  if (ws.bufferedAmount>256*1024) return ws.terminate()
+  if (ws.bufferedAmount>256*1024) {
+    ws.monitor?.mark(ws,'overflow')
+    return ws.terminate()
+  }
   ws.send(JSON.stringify(data))
 }
 
@@ -26,7 +29,8 @@ export function siteChannel({hub,rooms,serviceMode,announcements,now=Date.now}) 
   function deliver(ws,{mode,batches,now},first=false) {
     const seq=(streams.get(ws)??0)+1
     streams.set(ws,seq)
-    const part=index=>({seq,now,mode,announcements:batches[index],
+    const entries=!blocked() && !restricted.has(ws) && rooms.entries?.(ws)
+    const part=index=>({seq,now,mode,announcements:batches[index],...(entries && {entries}),
       ...(batches.length>1 && {part:index,parts:batches.length})})
     // Yield between chunks to avoid disconnecting a fast link with a large
     // catalogue. A newer snapshot supersedes any undelivered parts.

@@ -67,6 +67,7 @@ chmod +x "$work/docker" "$work/uname"
 sed -e 's/192\.0\.2\.10/192.0.2.11/g' -e 's/turn\.example\.com/turn.example.test/g' \
   deploy/turnserver.conf.example > "$work/turnserver.conf"
 printf '\nstatic-auth-secret=%032d\n' 0 >> "$work/turnserver.conf"
+if grep -Eqi '^[[:space:]]*prometheus' "$work/turnserver.conf"; then exit 1; fi
 
 for archive in "$@"; do
   name=${archive##*/}
@@ -93,6 +94,10 @@ with tarfile.open(sys.argv[1], 'r:gz') as archive:
         # VFS_CAP_REVISION_2, effective flag, permitted bit 10 only, no inheritable bits.
         if not binary.isfile() or xattr != struct.pack('<5I', 0x02000001, 1 << 10, 0, 0, 0):
             sys.exit('turnserver 的真实镜像权限与 CAP_NET_BIND_SERVICE=ep 不符')
+        program = layer.extractfile(binary).read()
+        for token in (b'prometheus-address', b'prometheus-port', b'turn_total_traffic_rcvb', b'turn_total_traffic_sentb'):
+            if token not in program:
+                sys.exit('镜像缺少预期的指标选项或计数名称')
     print(hashlib.sha256(config).hexdigest())
 PY
   )
@@ -106,7 +111,24 @@ PY
     : > events
     bash "$root/deploy/run-turn.sh"
     [[ $(paste -sd ' ' events) == 'load image run' ]]
+    original=$(sha256sum turnserver.conf)
+    sed -i 's/^#prometheus/prometheus/' turnserver.conf
+    : > events
+    bash "$root/deploy/run-turn.sh"
+    [[ $(paste -sd ' ' events) == 'load image run' ]]
+    : > events
+    for bad in 'prometheus-address=0.0.0.0' 'prometheus-username-labels' 'prometheus-port=9641'; do
+      echo "$bad" >> turnserver.conf
+      if bash "$root/deploy/run-turn.sh" 2>/dev/null; then exit 1; fi
+      sed -i '$d' turnserver.conf
+    done
+    sed -i 's/^prometheus-address/#prometheus-address/' turnserver.conf
+    if bash "$root/deploy/run-turn.sh" 2>/dev/null; then exit 1; fi
+    [[ ! -s events ]]
+    sed -i 's/^prometheus/#prometheus/' turnserver.conf
+    [[ $original == "$(sha256sum turnserver.conf)" ]]
   )
+  echo "通过：linux/$arch 默认关闭计量、显式启用仅限回环、停用后原配置和密钥不变"
   echo "通过：linux/$arch 镜像文件能力、镜像 ID 和模拟启动参数，仅补回 NET_BIND_SERVICE"
   if "$real"; then
     docker image inspect "sha256:$id" >/dev/null

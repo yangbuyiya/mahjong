@@ -61,6 +61,18 @@ function sitePost(service,method,fields) {
 }
 const notice=['id','version']
 const prompt=['version','message','expectedAt']
+function runtimePost(path,fields) {
+  const [key,route]=post(path,[...fields,'version'],['super'])
+  return [key,{...route,action:key.replace('/','_')}]
+}
+export const runtimeOperations=[
+  get('monitoring',[]),
+  get('voice',[]),
+  runtimePost('voice/toggle',['enabled']),
+  get('settings',[],['super']),
+  runtimePost('settings/save',['rounds','turnSeconds','matchEnabled','practiceEnabled','maintenanceMessage','maintenanceMinutes']),
+]
+
 export const siteOperations=[
   get('announcements',['page','status','kind']),
   get('announcements/detail',['id']),
@@ -106,6 +118,7 @@ export function operationContext(route, context) {
       const id = site ? siteAudit(db,now(),{...site,...entry}) : route.phase
         ? jobAudit(db,now(),{...entry,phase:route.phase,jobId:meta.jobId ?? changes.result?.jobId})
         : audit(db,now(),entry)
+      changes.record?.(id)
       db.prepare(`INSERT INTO admin_operations
         (audit_id,request_key,room_code,round,duration,rows,from_date,to_date) VALUES(?,?,?,?,?,?,?,?)`)
         .run(id,requestKey,roomCode,round,changes.duration ?? duration,count,from,to)

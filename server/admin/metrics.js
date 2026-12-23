@@ -4,7 +4,7 @@ import { dateOf, dayOf, midnight, metricsStore } from './metrics-store.js'
 const timezone = 'Asia/Shanghai'
 const average = (sum,count) => count ? Math.round(sum/count) : null
 
-function connections(hub) {
+export function connections(hub) {
   let count = 0
   if (hub) for (const ws of hub.clients) if (ws.readyState===1) count++
   return count
@@ -116,6 +116,10 @@ export function createMetrics({db,rooms,hub,now=Date.now}) {
   }
   return {
     accountActivity:store.accountActivity,
+    online() {
+      const {uids,guests}=livePlayers(rooms,session,now())
+      return {onlineAccounts:uids.size,onlineGuests:guests}
+    },
     overview() {
       const time = now(), today = dayOf(time)
       const {uids,guests,queued,activeRooms} = livePlayers(rooms,session,time)

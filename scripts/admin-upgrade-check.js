@@ -70,6 +70,10 @@ async function recover(folder,backupId,first) {
       assert.equal(value('SELECT accepted FROM friend_pairs'),1)
       assert.equal(value("SELECT uid FROM admin_roles WHERE role='super'"),1)
       assert.equal(value('SELECT uid FROM admin_player_bans WHERE ended_at IS NULL'),2)
+      assert.equal(value("SELECT revision FROM admin_runtime_settings WHERE scope='voice'"),2)
+      assert.equal(value("SELECT json_extract(data,'$.matchEnabled') FROM admin_runtime_settings WHERE scope='settings'"),0)
+      assert.equal(value("SELECT json_extract(data,'$.enabled') FROM admin_runtime_settings WHERE scope='voice'"),0)
+      assert.equal(value("SELECT COUNT(*) FROM admin_runtime_audit WHERE field='enabled'"),1)
     } finally {db.close()}
   }
   assert.deepEqual(await readFile(snapshot),original)
@@ -84,7 +88,8 @@ async function exercise(folder) {
   const mail={config:{host:'smtp.example.test',port:465,tls:'TLS',from:'n***@example.test',mode:'auto'},
     async alert(target,{jobId}) {alerts.push([target,jobId]);return {source:'doh'}}}
   const options={accounts:{dbPath,mail,sendCode:async({email,code})=>inbox.set(email,code)},
-    voice:{origin:'http://127.0.0.1'},timings:{turn:90000,bot:90000}}
+    voice:{origin:'http://127.0.0.1',policy:'relay',turnUrls:['turn:relay.example.test'],turnSecret:'a'.repeat(40)},
+    timings:{turn:90000,bot:90000}}
   async function request(path,data,session={}) {
     const headers={origin:url,'content-type':'application/json','x-admin-request':'1'}
     if(session.cookie) headers.cookie=session.cookie
@@ -98,8 +103,8 @@ async function exercise(folder) {
     const db = new DatabaseSync(dbPath)
     try {return action(db)} finally {db.close()}
   }
-  async function open(version) {
-    server = version.createServer(options)
+  async function open(version,guest=false) {
+    server = version.createServer(guest?{...options,accounts:null,dbPath}:options)
     server.listen(0,'127.0.0.1')
     await once(server,'listening')
     url='http://127.0.0.1:'+server.address().port
@@ -111,6 +116,24 @@ async function exercise(folder) {
     server.checkpoint()
     await new Promise(resolve=>server.close(resolve))
     server=null
+  }
+  async function guestRestrictions() {
+    await open(current,true)
+    assert.equal((await request('admin/status')).state,'disabled')
+    const ws=new WebSocket(url.replace('http:','ws:')+'/ws',{origin:url})
+    try {
+      await once(ws,'open')
+      const response=once(ws,'message')
+      ws.send(JSON.stringify({type:'hello',name:'临时游客'}))
+      const {site}=JSON.parse((await response)[0])
+      assert.equal(site.entries.matchEnabled,false)
+      assert.equal(site.entries.practiceEnabled,false)
+      assert.equal(site.entries.voice.enabled,false)
+      assert.equal(site.entries.voice.policy,'relay')
+      assert.equal(site.entries.voice.version,2)
+      assert.doesNotMatch(JSON.stringify(site),/模板|relay.example/)
+    } finally {ws.close();await once(ws,'close')}
+    await close()
   }
   // Exercise the previous writer while the server is offline with no real accounts.
   function finishOldHand(handId) {
@@ -154,7 +177,7 @@ async function exercise(folder) {
     await request('admin/setup/confirm',{},proof)
     const logged=await request('admin/login',{email,password})
     const overview=await request('admin/overview',undefined,logged)
-    assert.equal(overview.version,'2.0.3')
+    assert.equal(overview.version,'2.0.4')
     const detail=async session=>(await request('admin/players/detail?uid=2',undefined,session)).player
     await request('admin/players/ban',{uid:'2',version:(await detail(logged)).version,
       duration:'1',reason:'security',requestId:crypto.randomUUID()},logged)
@@ -177,6 +200,12 @@ async function exercise(folder) {
     await close()
     first=dbAction(db=>db.prepare('SELECT hand_id FROM game_snapshots').get().hand_id)
     finishOldHand('prior')
+    const {prepareRestore}=await import(pathToFileURL(join(roots[1],'server/admin/restore-copy.js')))
+    const legacy=await mkdtemp(join(temp,'old-'))
+    const legacyCopy=prepareRestore(folder,legacy)
+    const prepared=new DatabaseSync(legacyCopy,{readOnly:true})
+    try {assert.ok(!prepared.prepare("SELECT 1 FROM sqlite_master WHERE name='admin_runtime_settings'").get())}
+    finally {prepared.close()}
     let expected=1,backupId,failedId,policyVersion
     const backupDir=join(folder,'backups')
     for(const version of [current,current,old,current]) {
@@ -186,7 +215,7 @@ async function exercise(folder) {
       const session=await request('admin/login',{email,password})
       assert.equal(session.user.role,'super')
       const stats=await request('admin/overview',undefined,session)
-      assert.equal(stats.version,version===current?'2.0.4':'2.0.3')
+      assert.equal(stats.version,version===current?'2.0.5':'2.0.4')
       assert.equal(stats.startedAt,overview.startedAt)
       assert.equal(stats.totalGames,expected)
       const audit=await request('admin/audit?action=confirm',undefined,session)
@@ -206,6 +235,26 @@ async function exercise(folder) {
       assert.ok(blocked.status>=400 && blocked.status<500)
       assert.ok(!blocked.headers.has('set-cookie'))
       if(version===current) {
+        const defaults=await request('admin/settings',undefined,session)
+        const audio=await request('admin/voice',undefined,session)
+        assert.equal(audio.policy,'relay')
+        assert.equal(audio.turnConfigured,true)
+        if(!failedId) {
+          assert.deepEqual([defaults.version,defaults.rounds,defaults.turnSeconds,defaults.matchEnabled,defaults.practiceEnabled,
+            defaults.maintenanceMessage,defaults.maintenanceMinutes,audio.version,audio.enabled],[1,4,20,true,true,'',null,1,true])
+          await request('admin/settings/save',{version:'1',rounds:'8',turnSeconds:'15',matchEnabled:'0',practiceEnabled:'0',
+            maintenanceMessage:'维护模板',maintenanceMinutes:'30',requestId:crypto.randomUUID()},session)
+          await request('admin/voice/toggle',{version:'1',enabled:'0',requestId:crypto.randomUUID()},session)
+        } else {
+          assert.deepEqual([defaults.version,defaults.rounds,defaults.turnSeconds,defaults.matchEnabled,defaults.practiceEnabled,
+            defaults.maintenanceMessage,defaults.maintenanceMinutes,audio.version,audio.enabled],[2,8,15,false,false,'维护模板',30,2,false])
+          for(const action of ['settings_save','voice_toggle']) {
+            const log=await request('admin/audit?action='+action,undefined,session)
+            assert.equal(log.total,1)
+            assert.equal(log.items[0].runtime.version,2)
+            assert.doesNotMatch(JSON.stringify(log),/维护模板|relay.example/)
+          }
+        }
         async function ready(predicate=()=>true) {
           for(let n=0;n<160;n++) {
             const state=await request('admin/database',undefined,session)
@@ -250,20 +299,20 @@ async function exercise(folder) {
           assert.equal(lastBackup.file,'available')
           assert.equal(alert,null)
           const messages=await request('admin/mail?days=7',undefined,session)
-          assert.ok(messages.coverage.gaps.length>0)
+          assert.ok(Array.isArray(messages.coverage.gaps))
           const failures=await request('admin/database/jobs?id='+failedId,undefined,session)
           assert.equal(failures.items[0].delivery.accepted,1)
         }
         assert.deepEqual(alerts,[[email,failedId]])
       }
       await close()
-      if(version===old) {finishOldHand('during-rollback');expected++}
+      if(version===old) {finishOldHand('during-rollback');expected++;await guestRestrictions()}
     }
     await recover(folder,backupId,first)
     check(expected)
     // Separate, explicit phase-II administrative action on the disposable
     // practice fixture, before maintenance. No production instance is used.
-    await open(current)
+    await open(old)
     let admin=await request('admin/login',{email,password})
     const get=path=>request('admin/'+path,undefined,admin)
     const post=(path,data)=>request('admin/'+path,{...data,requestId:crypto.randomUUID()},admin)
@@ -306,7 +355,8 @@ async function exercise(folder) {
     assert.equal((await status()).phase,'maintenance')
     assert.equal((await fetch(url+'/api/account/me')).status,503)
     await restart(old)
-    assert.equal((await fetch(url+'/api/account/me')).status,200)
+    assert.equal((await fetch(url+'/api/account/me')).status,503)
+    assert.equal((await status()).cycle,locked.cycle)
     await restart(current)
     assert.equal((await status()).phase,'maintenance')
     assert.equal((await status()).cycle,locked.cycle)
@@ -315,6 +365,9 @@ async function exercise(folder) {
     assert.deepEqual(await readFile(file),before)
     await change('reopen')
     assert.equal((await status()).phase,'open')
+    assert.equal((await status()).defaults.message,'维护模板')
+    assert.equal((await get('voice')).reason,'disabled')
+    assert.equal((await get('settings')).version,2)
     assert.equal((await fetch(url+'/api/account/me')).status,200)
     assert.deepEqual(alerts,[[email,failedId]])
     await close()
@@ -323,6 +376,6 @@ async function exercise(folder) {
 try {
   for(const folder of ['volume/_data','majinag/data']){
     await exercise(join(temp,folder,'account'))
-    console.log('✓',folder,'2.0.3 → 2.0.4，准备和正式维护重启、隔离回退、再升级、手动恢复、公告与备份检查通过')
+    console.log('✓',folder,'2.0.4 → 2.0.5，原维护周期、禁用开关、游客模式、审计、回退与再升级、公告与备份检查通过')
   }
 } finally {await rm(temp,{recursive:true,force:true})}

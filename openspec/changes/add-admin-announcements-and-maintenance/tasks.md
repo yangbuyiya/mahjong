@@ -45,7 +45,7 @@
 
 ## 7. 版本交付与综合验收
 
-- [ ] 7.1 更新 v2.0.4 版本、打包默认值、路线图和升级回退说明，区分首次升级、可识别维护状态的后续升级、旧版回退与容器停机窗口。执行 `deploy\pack.cmd`、缓存离线构建和 `.run --check`，核对应用资源齐全且不含配置、数据库或备份。
-- [ ] 7.2 扩展 `scripts/test-offline.sh` 和 `scripts/admin-upgrade-check.js`，演练 v2.0.3 升级、准备和正式维护分别重启、回退和再升级。分别核对命名卷与同目录 `data/`，外部隔离旧版流量，记录模拟 Docker 和实际应用层结果。
-- [ ] 7.3 执行 `npm test`、`npm run build:admin`、`npm run test:admin`、账号、好友、换端、约局、语音和加载回归及 `openspec validate --all --strict --no-interactive`。将环境、结果、限制及脱敏截图写入 `docs/verification.md`。
+- [x] 7.1 更新 v2.0.4 版本、打包默认值、路线图和升级回退说明，区分首次升级、可识别维护状态的后续升级、旧版回退与容器停机窗口。执行 `deploy\pack.cmd`、缓存离线构建和 `.run --check`，核对应用资源齐全且不含配置、数据库或备份。
+- [x] 7.2 扩展 `scripts/test-offline.sh` 和 `scripts/admin-upgrade-check.js`，演练 v2.0.3 升级、准备和正式维护分别重启、回退和再升级。分别核对命名卷与同目录 `data/`，外部隔离旧版流量，记录模拟 Docker 和实际应用层结果。
+- [x] 7.3 执行 `npm test`、`npm run build:admin`、`npm run test:admin`、账号、好友、换端、约局、语音和加载回归及 `openspec validate --all --strict --no-interactive`。将环境、结果、限制及脱敏截图写入 `docs/verification.md`。
 - [ ] 7.4 在获授权的 HTTPS 测试环境用真实 Docker、电脑及实体手机完成跨端演练。逐项核对公告定时与撤回、游客弹窗去重、在局清桌、备份失败提醒与取消、成功进入维护、重启、后台登录及手动恢复后自动回大厅，记录日期与实收结果，未实测保持未勾选。

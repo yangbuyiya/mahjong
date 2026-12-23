@@ -10,6 +10,7 @@ import { jobAudit } from './job-audit.js'
 import { random, transaction } from './store.js'
 import { interruptConfirmation } from './service-mode.js'
 import { modeReader } from './service-mode-store.js'
+import { verifyRuntime } from './runtime-store.js'
 
 const name='mahjong.sqlite'
 const core=['accounts','account_sessions','friend_pairs','game_rooms','game_seats','game_snapshots',
@@ -54,6 +55,7 @@ function validate(db) {
   requireCopy(!db.prepare('PRAGMA foreign_key_check').get())
   const tables=new Set(db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map(r=>r.name))
   requireCopy(core.every(table=>tables.has(table)))
+  verifyRuntime(db)
   const state=db.prepare('SELECT initialized FROM admin_state WHERE id=1').get()
   requireCopy(state && (!state.initialized || db.prepare("SELECT 1 FROM admin_roles WHERE role='super'").get()))
   return tables

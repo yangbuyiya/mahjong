@@ -1,5 +1,6 @@
 import { actions, results, roles, reasons, audit, publicUser, transaction } from './store.js'
 import { fail } from './errors.js'
+import { runtimeHistory } from './runtime-store.js'
 
 const pageSize = 20
 const userColumns = 'a.uid,a.name,a.email,r.role'
@@ -108,6 +109,7 @@ export function createGovernance(db, access, now, players, jobsAvailable=()=>fal
       ${jobs?'LEFT JOIN admin_job_audit j ON j.audit_id=a.id':''}
       ORDER BY a.at DESC,a.id DESC`)
       .all(...params, pageSize, offset)
+    if (user.role==='super') runtimeHistory(db,items)
     return {items, total, snapshot, page, pageSize}
   }
 

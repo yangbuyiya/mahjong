@@ -42,7 +42,7 @@ const beijing = new Intl.DateTimeFormat('zh-CN',{
   timeZone:'Asia/Shanghai',month:'long',day:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23',
 })
 
-export function createSite(sync, modeChanged) {
+export function createSite(sync, modeChanged, entriesChanged) {
   const reader=$('#site-read'), toggle=$('#site-toggle'), list=$('#site-list')
   const banners=$('#site-banners'), roll=$('#site-roll'), prepare=$('#site-prepare')
   const reduced=matchMedia('(prefers-reduced-motion: reduce)')
@@ -181,7 +181,7 @@ export function createSite(sync, modeChanged) {
     if (!document.hidden && seq>=0) resync()
     refresh()
   })
-  function receive(site) {
+  function receive(site,first=false) {
     if (!connected || !site || site.seq<seq || (site.seq===seq && !batch)) return
     const {parts=1,part=0}=site
     if (site.seq>seq) {
@@ -197,6 +197,9 @@ export function createSite(sync, modeChanged) {
         if (mode.phase!=='open' && reader.open) reader.close()
         modeChanged(mode.phase,before)
       }
+      // The access switches have their own lifetime. Apply them with the
+      // first received part, even on a same-phase announcement refresh.
+      if (site.entries && mode.phase!=='maintenance') entriesChanged(site.entries,first)
     }
     if (batch.parts!==parts || part<0 || part>=parts) return
     batch.chunks.set(part,site.announcements)
@@ -219,7 +222,7 @@ export function createSite(sync, modeChanged) {
       connected=true
       $('#maintenance').removeAttribute('data-offline')
       $('#maintenance small').textContent='已连接 · 恢复后自动进入大厅'
-      receive(site)
+      receive(site,true)
     },
     disconnect() {
       clearTimeout(recover)

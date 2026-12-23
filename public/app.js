@@ -23,31 +23,31 @@ $('#name').textContent = nick
 let state, socket, lan, retry=500, ready=false, queueStart=0, ping, first=true
 const loadAccount = lazyPanel('/account/panel')
 const social = createSocial(send)
-const site = createSite(()=>send('siteSync'),modeChanged)
+const site = createSite(()=>send('siteSync'),modeChanged,entriesChanged)
 const newTable = new Set(['create','practice','match','join','again','rematch','waitFriends',
   'fillBots','configureSeries','seriesOptions','roomVariants','pickVariant','revariant','qr','copy'])
 let finalScore
 const loadVoicePanel = lazyPanel('/voice-chat/panel')
-let voiceChat, voiceConfig, voiceLoading, voiceAttempt=0
+let voiceChat, voiceConfig, voiceLoading, voiceAttempt=0, entries={}
+function clearVoiceChat() {
+  voiceChat?.destroy()
+  voiceChat=voiceLoading=null
+  $('#voice-reload')?.remove()
+}
 // Keep optional WebRTC code off the lobby path, including on a guest-only site.
 function syncVoiceChat() {
-  if (!ready || !voiceConfig || state.mode!=='private' || !state.voiceRoom) {
-    voiceChat?.destroy()
-    voiceChat = null
-    $('#voice-reload')?.remove()
-    return
-  }
+  if (!ready || !voiceConfig || state?.mode!=='private' || !state.voiceRoom) return clearVoiceChat()
   if (voiceChat) return voiceChat.sync(state,voiceConfig)
   if (voiceLoading || $('#voice-reload')) return
-  voiceLoading = true
+  const loading=voiceLoading={}
   const suffix=voiceAttempt ? '?retry='+voiceAttempt : ''
   Promise.all([loadVoicePanel(),import('/voice-chat/client.js'+suffix),import('/voice-chat/audio.js'+suffix)]).then(([ui,client,audio])=>{
-    if (!ready || !voiceConfig || !state?.voiceRoom) return
+    if (loading!==voiceLoading || !ready || !voiceConfig || !state?.voiceRoom) return
     voiceChat = client.createVoiceChat(ui.createPanel,audio.createAudio,send,setVoiceDucking)
     voiceChat.sync(state,voiceConfig)
   }).catch(()=>{
     voiceAttempt++
-    if (!ready || !voiceConfig || !state?.voiceRoom) return
+    if (loading!==voiceLoading || !ready || !voiceConfig || !state?.voiceRoom) return
     const retry = document.createElement('button')
     retry.className = 'ivory'
     retry.id = 'voice-reload'
@@ -55,18 +55,49 @@ function syncVoiceChat() {
     retry.style.cssText = 'position:fixed;left:8px;top:15%;z-index:12;font-size:12px;padding:5px'
     retry.onclick = () => { retry.remove(); syncVoiceChat() }
     document.body.append(retry)
-  }).finally(()=>{ voiceLoading=false })
+  }).finally(()=>{ if (loading===voiceLoading) voiceLoading=null })
 }
 let user = null, enabled = false, reconnect
 const invitation = new URLSearchParams(location.search).get('room')
 if (invitation !== null) history.replaceState(null,'','/')
 
+function refreshEntries() {
+  const preparing=site.phase==='preparing'
+  const paused={
+    create:entries.createEnabled===false && '暂停创建',
+    match:entries.matchEnabled===false && '匹配暂停',
+    practice:entries.practiceEnabled===false && '练习暂停',
+    rematch:entries.matchEnabled===false && '匹配暂停',
+    again:state?.mode==='practice' && entries.practiceEnabled===false && '练习暂停',
+  }
+  for (const button of document.querySelectorAll('#lobby .choices button,#results :is([data-do=again],[data-do=rematch])')) {
+    const message=paused[button.dataset.do]
+    button.disabled=preparing || !!message
+    button.title=preparing?'准备维护，暂时不能开局或邀约':message || ''
+    const label=Array.from(button.childNodes).find(node=>node.nodeType===3 && node.textContent.trim())
+    if (label) {
+      button.dataset.label??=label.textContent
+      label.textContent=message || button.dataset.label
+    }
+  }
+  const status=$('#results .next-status')
+  if (status && state?.mode==='match' && state.players.some(p=>p.bot)) {
+    status.textContent=paused.rematch?'牌友已离桌，匹配暂时关闭':'牌友已离桌，可重新匹配'
+  }
+}
+function entriesChanged(next,firstSnapshot) {
+  entries=next
+  refreshEntries()
+  const nextVoice=next.voice?.enabled ? next.voice : null
+  // A missed close followed by a reopen still revokes the old join intent.
+  if (voiceConfig?.version!==nextVoice?.version || !nextVoice) clearVoiceChat()
+  if (!firstSnapshot && voiceConfig && !nextVoice && state?.mode==='private') toast('实时语音已暂停，牌局继续')
+  voiceConfig=nextVoice
+  if (!firstSnapshot) syncVoiceChat()
+}
 function modeChanged(phase,previous) {
   const preparing=phase==='preparing'
-  for (const button of document.querySelectorAll('#lobby .choices button')) {
-    button.disabled=preparing
-    button.title=preparing?'准备维护，暂时不能开局或邀约':''
-  }
+  refreshEntries()
   if (phase==='open') {
     if (previous==='preparing') toast('已取消维护准备，可以重新约局',4000)
     return
@@ -155,7 +186,7 @@ function connect() {
         $('#lost').hidden=true
         site.welcome(message.site)
         if (site.phase==='maintenance') break
-        voiceConfig = message.voiceChat
+        if (!message.site?.entries) voiceConfig = message.voiceChat
         notice = resumeNotice(message)
         if (user?.uid !== message.user?.uid) {
           $('#modal').close()
@@ -362,7 +393,9 @@ function render(s,initialSnapshot) {
   if (changed || s.screen!==state?.screen) syncSkin()
   if (!game&&!lobby) waiting(s)
   if (game) updateTable(s,initialSnapshot)
+  if (entries.voice && !entries.voice.enabled && s.mode==='private' && state?.code!==s.code) toast('实时语音已暂停')
   state=s
+  if (s.game?.phase==='over') refreshEntries()
   syncVoiceChat()
   social.screen(s)
   updateClock()

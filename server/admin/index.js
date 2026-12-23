@@ -3,7 +3,8 @@ import { createAccess } from './access.js'
 import { createGovernance } from './governance.js'
 import { fail, safeError } from './errors.js'
 import { digest, failedAudit, initialize } from './store.js'
-import { operationContext, operations, maintenance, siteOperations } from './operations.js'
+import { operationContext, operations, maintenance, siteOperations, runtimeOperations } from './operations.js'
+import { runtimeServices } from './runtime.js'
 import { initJobAudit } from './job-audit.js'
 
 const staff = ['super','admin','viewer']
@@ -11,6 +12,7 @@ const routes = new Map([
   ...operations,
   ...maintenance,
   ...siteOperations,
+  ...runtimeOperations,
   ['status', {}],
   ['setup/verify', {action:'verify', fields:['code','email','password']}],
   ['setup/confirm', {action:'confirm', fields:[]}],
@@ -62,7 +64,7 @@ function limits(db, now) {
   return {allow, record, close() { clearInterval(interval); flush(Infinity) }}
 }
 
-export function createAdmin({accounts, db, origin, now = Date.now, metrics, rooms, config, factories={}, serviceMode, changed}) {
+export function createAdmin({accounts, db, origin, now = Date.now, metrics, rooms, config, factories={}, serviceMode, changed, hub, voiceInfo}) {
   const allowed = originCheck(origin)
   const services = {}
   let generation, access, governance, limit, unavailable = false
@@ -94,6 +96,7 @@ export function createAdmin({accounts, db, origin, now = Date.now, metrics, room
       catch { console.error('全服公告初始化失败') }
     }
     if (db && rooms) {
+      if (rooms.runtime) Object.assign(services,runtimeServices({rooms,serviceMode,metrics,now,hub,voiceInfo}))
       const options = {db,rooms,accounts,now}
       services.players = factories.players?.(options)
       if (db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='history'").get()) {
@@ -156,7 +159,8 @@ export function createAdmin({accounts, db, origin, now = Date.now, metrics, room
 
     if (route.service) {
       const service = services[route.service]
-      if (!service || rooms?.failed && !['games','serviceMode'].includes(route.service)) fail('unavailable')
+      if (!service || rooms?.failed && !['games','serviceMode'].includes(route.service) &&
+          !['monitoring','voice'].includes(key)) fail('unavailable')
       if (route.fields) limit.allow('writes:'+user.uid,60,60000)
       const ctx = operationContext(route,{req,res,user,query,body,access,db,now,rooms,event})
       return service[route.method](ctx)

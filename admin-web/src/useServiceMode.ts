@@ -26,11 +26,23 @@ export function useServiceMode() {
   const controller = new AbortController()
   const {signal} = controller
   const busy = computed(()=>pending.value || !!action.value || !!error.value)
-  watch(()=>data.value?.version,()=>{
-    const value = data.value
+  function fill() {
+    const state = data.value
+    const value = state?.phase==='open' ? state.defaults : state
     form.text = value?.message || ''
     form.expected = value?.expectedAt ? localInput(value.expectedAt) : ''
-  })
+  }
+  // Each poll recomputes the proposed time. Leave the operator's draft alone.
+  watch(()=>data.value?.version,fill)
+  async function reset() {
+    if (busy.value || data.value?.phase!=='open') return
+    pending.value = true
+    issue.value = message.value = ''
+    try {
+      const latest = await load()
+      if (latest?.phase==='open' && latest.defaults && !signal.aborted) fill()
+    } finally { pending.value = false }
+  }
   function close() {
     action.value = undefined
     if (!signal.aborted) freeze(false)
@@ -95,5 +107,5 @@ export function useServiceMode() {
     }
   }
   onUnmounted(()=>controller.abort())
-  return {data,error,load,loading,action,busy,pending,issue,message,form,close,review,submit}
+  return {data,error,load,loading,action,busy,pending,issue,message,form,close,review,submit,reset}
 }

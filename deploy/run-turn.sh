@@ -22,6 +22,17 @@ if ! grep -Eq '^use-auth-secret[[:space:]]*$' turnserver.conf ||
    grep -Eqi '^[[:space:]]*((listening-ip|relay-ip)=192\.0\.2\.10[[:space:]]*$|realm=turn\.example\.com[[:space:]]*$|no-auth)' turnserver.conf; then
   fail '请替换样例地址与域名，并保持中转认证开启'
 fi
+# 主机网络模式下，Coturn 默认的指标地址会暴露给外部。只允许固定回环配置。
+awk '
+  { sub(/^[[:space:]]+/, ""); sub(/[[:space:]]+$/, "") }
+  tolower($0) ~ /^-*(prometheus|no-prometheus)/ {
+    if ($0=="prometheus") enabled++
+    else if ($0=="prometheus-address=127.0.0.1") address++
+    else if ($0=="prometheus-port=9641") port++
+    else bad=1
+  }
+  END { if(bad || ((enabled || address || port) && (enabled!=1 || address!=1 || port!=1))) exit 1 }
+' turnserver.conf || fail '中转计量只允许使用示例的三项本机设置，禁止其他指标选项。'
 
 docker load -i "$archive"
 expected="linux/$arch sha256:$id"

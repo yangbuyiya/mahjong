@@ -37,6 +37,7 @@ export const blockers = {
   unavailable:'服务暂不可用，请联系维护人员检查服务状态。',
 }
 export interface ServiceState {
+  defaults?:{message:string; expectedAt:number|null}
   now:number; phase:ServicePhase; version:number; message:string; expectedAt:number|null
   queued:number; waiting:number; playing:number
   cycle?:number; clear?:boolean; blocker?:keyof typeof blockers|null

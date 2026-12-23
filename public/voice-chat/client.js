@@ -134,7 +134,7 @@ export function createVoiceChat(createPanel,createAudio,gameSend,duck) {
       const suffix=attempt ? '?retry='+attempt : ''
       createPeer ??= (await import('./peer.js'+suffix)).createPeer
       if (request!==ticketId || !online) return
-      gameSend('voiceTicket',{code:vm.state.code,round:vm.state.round,request})
+      gameSend('voiceTicket',{code:vm.state.code,round:vm.state.round,request,version:vm.version})
     } catch {
       if (request!==ticketId) return
       attempt++
@@ -156,8 +156,13 @@ export function createVoiceChat(createPanel,createAudio,gameSend,duck) {
       try { receive(JSON.parse(event.data)) }
       catch { lost('通话连接异常，请重试') }
     }
-    ws.onclose=()=>{
-      if (call===ws) lost('通话已断开，可重新加入')
+    ws.onclose=event=>{
+      if (call!==ws) return
+      if (event.code===4410) {
+        wanted=false
+        lost('实时语音已暂停')
+        gameSend('siteSync')
+      } else lost('通话已断开，可重新加入')
     }
   }
   function expires() {
@@ -234,6 +239,7 @@ export function createVoiceChat(createPanel,createAudio,gameSend,duck) {
     vm.state=state
     vm.policy=config.policy
     vm.turn=config.turn
+    vm.version=config.version
     for (const id of muted) if (!state.players.some(m=>m.memberId===id && !m.bot)) muted.delete(id)
     if (!online && wanted) {
       retries=0

@@ -12,6 +12,9 @@ import { createServer } from '../server/index.js'
 import { issueCode } from '../server/admin/setup-code.js'
 import { createGame } from '../server/game.js'
 import { Rooms } from '../server/rooms.js'
+import { runtimeAdmin } from '../scripts/runtime-admin.js'
+import { execFile } from 'node:child_process'
+import { promisify } from 'node:util'
 
 // Drive the public WebSocket protocol without inspecting any server-side state.
 async function service(t, timings, options={}) {
@@ -62,6 +65,75 @@ async function service(t, timings, options={}) {
   const group = n => Promise.all(Array.from({ length: n }, (_, i) => connect('牌友' + i)))
   return { connect, group, url, origin, server }
 }
+
+test('运营入口按提交顺序清队，重新匹配和再练先拒绝，原桌续局和好友房独立',{timeout:25000},async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'mj-entries-'))
+  const dbPath=join(dir,'mahjong.sqlite')
+  let mail
+  const {origin,group,connect}=await service(t,{bot:4,turn:70000,claim:1000},{
+    accounts:{dbPath,async sendCode(msg){mail=msg.code}}
+  })
+  t.after(()=>rm(dir,{recursive:true,force:true,maxRetries:12,retryDelay:100}))
+  const operator=await runtimeAdmin(origin,dbPath,()=>mail)
+  const old=await connect('旧房')
+  old.send('create',{variant:'hongzhong'})
+  const oldState=await old.state('room')
+  const {table,ref}=await startTable(group,'match','hongzhong')
+  const [a,b,c,d]=await group(4)
+  for (const p of [a,b,c]) {
+    p.send('match')
+    await p.state('queue')
+  }
+  await operator.save({rounds:8,turnSeconds:15,matchEnabled:false,maintenanceMessage:'未发布模板'})
+  d.send('match')
+  assert.match((await d.next('error')).message,/匹配已暂停/)
+  for (const p of [a,b,c]) {
+    assert.match((await p.next('siteNotice')).message,/取消排队/)
+    await p.state('lobby')
+    const {site}=await p.next('siteUpdate')
+    assert.deepEqual(site.entries,{version:2,createEnabled:true,practiceEnabled:true,matchEnabled:false})
+    assert.doesNotMatch(JSON.stringify(site),/rounds|turnSeconds|未发布模板|maintenanceMinutes/)
+  }
+  old.send('revariant',{code:oldState.code,round:1,variant:'changsha'})
+  const preserved=await old.state('room',s=>s.variant==='changsha')
+  assert.deepEqual([preserved.series.length,preserved.series.seconds],[4,20])
+  a.send('create',{variant:'hongzhong'})
+  const {series,code,round}=await a.state('room')
+  assert.deepEqual([series.length,series.seconds],[8,15])
+  a.send('configureSeries',{code,round,length:4,seconds:20})
+  assert.equal((await a.state('room')).series.seconds,20)
+  a.send('configureSeries',{code,round,length:8,seconds:15})
+  b.send('join',{code})
+  await b.state('room')
+  a.send('fillBots',{code,round})
+  const opened=await a.state('game')
+  assert.ok(Math.abs(opened.deadline-opened.now-15000)<1000)
+  c.send('practice',{variant:'hongzhong'})
+  const practice=await c.state('game')
+  assert.ok(Math.abs(practice.deadline-practice.now-70000)<1000)
+  await operator.save({matchEnabled:true,practiceEnabled:false})
+  const solo={code:practice.code,round:practice.round}
+  c.send('trustee',{...solo,enabled:true})
+  await c.state('game',s=>s.game.phase==='over')
+  c.send('again',solo)
+  assert.match((await c.next('error')).message,/练习已暂停/)
+  const same=await connect('练习回桌',c.token)
+  assert.equal((await same.state('game')).code,solo.code)
+  d.send('practice')
+  assert.match((await d.next('error')).message,/练习已暂停/)
+  d.send('match')
+  assert.equal((await d.state('queue')).count,1)
+  await operator.save({matchEnabled:false})
+  await d.state('lobby')
+  for (const p of table) p.send('trustee',{...ref,enabled:true})
+  await Promise.all(table.map(p=>p.state('game',s=>s.game.phase==='over')))
+  table[0].send('rematch',ref)
+  assert.match((await table[0].next('error')).message,/匹配已暂停/)
+  for (const p of table) p.send('again',ref)
+  const continued=await table[0].state('game',s=>s.round===2)
+  assert.equal(continued.code,ref.code)
+  assert.equal(continued.mode,'match')
+})
 
 test('四期全链路：首连、公告、等待清理与维护前备份，受限连接只读直到手动恢复',async t=>{
   const dir=await mkdtemp(join(tmpdir(),'mj-site-test-'))
@@ -154,6 +226,12 @@ test('四期全链路：首连、公告、等待清理与维护前备份，受�
   await a.next('siteUpdate',m=>m.site.mode.phase==='maintenance')
   const freshGuest=await connect('新访客')
   assert.equal(freshGuest.welcome.site.mode.phase,'maintenance')
+  assert.equal(freshGuest.welcome.site.entries,undefined)
+  const checked=await promisify(execFile)(process.execPath,['deploy/probe.mjs',origin,'--voice'],{timeout:12000})
+  assert.match(checked.stdout,/正式维护/)
+  const settings=await call('admin/settings')
+  await post('settings/save',{version:String(settings.version),rounds:'4',turnSeconds:'20',
+    matchEnabled:'0',practiceEnabled:'1',maintenanceMessage:'模板',maintenanceMinutes:'60'})
   assert.equal(freshGuest.token,undefined)
   assert.deepEqual(await freshGuest.state('lobby'),{type:'state',screen:'lobby'})
   for (const guest of [a,freshGuest]) {
@@ -177,6 +255,7 @@ test('四期全链路：首连、公告、等待清理与维护前备份，受�
   await freshGuest.next('siteUpdate',s=>s.site.mode.phase==='open')
   const reopened=await connect('重新约局')
   assert.equal(reopened.welcome.site.mode.phase,'open')
+  assert.equal(reopened.welcome.site.entries.matchEnabled,false)
   assert.equal((await reopened.state('lobby')).count,0)
   const damaged=new DatabaseSync(dbPath)
   try { damaged.exec('DELETE FROM admin_service_mode') } finally { damaged.close() }

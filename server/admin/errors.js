@@ -26,6 +26,8 @@ export const errors = {
   notice_content: [400, '标题限 1 至 40 字，正文限 1 至 300 字，请去除非法字符'],
   notice_channels: [400, '请至少选择一个展示渠道'],
   policy_conflict: [409, '备份计划已变更，请刷新后重新核对'],
+  runtime_conflict: [409, '设置已变更，请刷新后重新核对'],
+  voice_unavailable: [409, '当前部署不支持开启语音，请先检查语音配置'],
   mail_busy: [409, '已有巡检正在执行'],
   mail_confirmed: [409, '该测试无法确认收件，请刷新核对'],
   too_long: [400, '通知限 1 至 120 个字'],

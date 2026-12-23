@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 在项目根目录执行 bash scripts/test-offline.sh release/mahjong-2.0.4-amd64.run
+# 在项目根目录执行 bash scripts/test-offline.sh release/mahjong-2.0.5-amd64.run
 set -euo pipefail
 
 if [[ $# -lt 1 || $# -gt 2 || ! -f $1 || ! ${1##*/} =~ ^mahjong-(.+)-(amd64|arm64)(-data)?\.run$ ]]; then
@@ -20,6 +20,8 @@ damaged=$work/${1##*/}
 export TEST_LOG=$work/docker.log TEST_ARCH=$host
 project=$PWD
 cleanup() {
+  rm -f -- "$work/monitor-run.sh" "$work/monitor.owner"
+  if [[ -d $work/monitor ]]; then rmdir -- "$work/monitor"; fi
   rm -f -- "$work/docker" "$work/uname" "$TEST_LOG" "$work/output" "$damaged" "$package" \
     "$dir/previous.run" \
     "$dir/account.env" "$work/account.env" "$work/explicit config.env" \
@@ -52,6 +54,12 @@ case "$1" in
            if [[ $4 == old-id ]]; then echo "${TEST_OLD_MOUNT:-volume mahjong-data}"
            else echo "bind $TEST_BIND"; fi ;;
   create) [[ " $* " == *' --pull=never '* && " $* " == *' -p 127.0.0.1:13000:3000 '* && ${!#} == "$TEST_IMAGE" ]]
+          case ${TEST_MONITOR:-} in
+            '') ;;
+            disabled) [[ " $* " != *'/run/mahjong-monitor'* ]] ;;
+            *) [[ " $* " == *" --mount type=bind,src=$TEST_MONITOR,dst=/run/mahjong-monitor,readonly "* &&
+                  " $* " != *'docker.sock'* && " $* " != *'src=/proc'* ]] ;;
+          esac
           if [[ -n ${TEST_BIND:-} ]]; then
             [[ " $* " == *" --mount type=bind,src=$TEST_BIND,dst=/data "* ]]
           else
@@ -87,7 +95,7 @@ chmod +x "$work/docker" "$work/uname"
 unset DOCKER_CONTEXT IMAGE_NAME IMAGE_TAG
 unset MAHJONG_ACCOUNT_ENV MAHJONG_DEFAULT_ACCOUNT_ENV MAHJONG_DATA_VOLUME TEST_ENV_FILE
 unset MAHJONG_VOICE_ENV MAHJONG_DEFAULT_VOICE_ENV TEST_VOICE_FILE
-unset TEST_RECOVERY TEST_BIND TEST_OLD_MOUNT MAHJONG_PACKAGE_DIR
+unset TEST_RECOVERY TEST_BIND TEST_OLD_MOUNT MAHJONG_PACKAGE_DIR TEST_MONITOR
 export PATH="$work:$PATH" DOCKER_HOST="unix://$work/no-docker.sock"
 [[ $(command -v docker) == "$work/docker" && $(uname -m) == "$host" ]]
 
@@ -135,10 +143,15 @@ check_case '只校验，不调用 Docker' 成功 '' "$package" --check
 py=python3
 if ! python3 -V >/dev/null 2>&1; then py=python; fi
 "$py" -X utf8 - "$package" <<'PY'
-import io, json, os, re, sys, tarfile
+import hashlib, io, json, os, re, sys, tarfile
 with open(sys.argv[1], 'rb') as f:
     header = f.read(128 * 1024)
     start = header.index(b'\nMAHJONG_RUN_EOF\nexit 0\n') + len(b'\nMAHJONG_RUN_EOF\nexit 0\n')
+    if os.environ['TEST_IMAGE']=='mahjong:2.0.5':
+        script = header.split(b"<<'MAHJONG_MONITOR_EOF'\n",1)[1].split(b"MAHJONG_MONITOR_EOF\n",1)[0]
+        if hashlib.sha256(script).hexdigest().encode() not in header[:start] or b'http://127.0.0.1:9641/metrics' not in script:
+            sys.exit('主机采集组件不完整')
+        print('通过：内嵌采集器和服务安装程序摘要')
     f.seek(start)
     # gzip seeks back to zero when the manifest follows the layer in the tar.
     with tarfile.open(fileobj=io.BytesIO(f.read()), mode='r:gz') as archive:
@@ -166,20 +179,26 @@ with open(sys.argv[1], 'rb') as f:
                 if (leaf.endswith(('.env','.csv')) or leaf == 'turnserver.conf' or '.sqlite' in leaf or
                         leaf.startswith(('.env','.local-config','smtp-address.json'))):
                     sys.exit('镜像不应含有私密文件')
-            if os.environ['TEST_IMAGE']=='mahjong:2.0.4':
+            if os.environ['TEST_IMAGE']=='mahjong:2.0.5':
+                for name in ('runtime', 'runtime-store', 'host-snapshot', 'monitor'):
+                    if 'app/server/admin/'+name+'.js' not in names:
+                        sys.exit('监控、语音或系统设置缺失 '+name)
+                if any(name.startswith('app/deploy/monitor') or name.endswith('/snapshot.json') for name in names):
+                    sys.exit('采集器或主机样本不应进入游戏镜像')
+            if os.environ['TEST_IMAGE'] in ('mahjong:2.0.4','mahjong:2.0.5'):
                 for module in ['site','admin/site-audit','admin/announcements','admin/service-mode']:
                     if 'app/server/'+module+'.js' not in names:
                         sys.exit('公告或维护模块缺失 '+module)
                 if b'siteUpdate' not in b' '.join(app.extractfile(path).read() for path in names
                         if path.startswith('app/public/') and not path.startswith('app/public/admin/') and path.endswith('.js')):
                     sys.exit('缺少游戏端公告或维护消息处理')
-            if os.environ['TEST_IMAGE'] in ('mahjong:2.0.3','mahjong:2.0.4'):
+            if os.environ['TEST_IMAGE'] in ('mahjong:2.0.3','mahjong:2.0.4','mahjong:2.0.5'):
                 for module in ['job-audit','database','database-worker','database-store','mail','mail-store']:
                     if 'app/server/admin/'+module+'.js' not in names:
                         sys.exit('维护模块缺失 '+module)
                 if any('/backups/' in name or name.endswith(('.eml','.tar.gz')) for name in names):
                     sys.exit('应用层发现备份或邮件文件')
-            if os.environ['TEST_IMAGE'] in ('mahjong:2.0.2','mahjong:2.0.3','mahjong:2.0.4'):
+            if os.environ['TEST_IMAGE'] in ('mahjong:2.0.2','mahjong:2.0.3','mahjong:2.0.4','mahjong:2.0.5'):
                 for module in ['operations','players','room-operations','games','games-index']:
                     if 'app/server/admin/'+module+'.js' not in names:
                         sys.exit('后台模块缺失 '+module)
@@ -233,6 +252,42 @@ TEST_ARCH=$other check_case '架构不匹配，拒绝导入' 失败 '' "$package
 head -c -1 "$package" > "$damaged"
 check_case '损坏包无法通过校验' 失败 '' "$damaged" --check
 check_case '损坏包无法安装' 失败 '' "$damaged"
+
+# 只在脚本临时副本内改写固定目录和 stat 返回值，不读取开发机的系统配置。
+if [[ $TEST_IMAGE == mahjong:2.0.5 ]]; then
+  {
+    cat <<'MOCK'
+stat() {
+  if [[ $2 == %u:%a ]]; then echo 0:644
+  elif [[ $2 == %u:%g:%a ]]; then echo 932:932:755
+  else return 1; fi
+}
+MOCK
+    sed "s|^monitor=/var/lib/mahjong-monitor$|monitor=\"$work/monitor\"|" "$project/deploy/run.sh"
+  } > "$work/monitor-run.sh"
+  mkdir "$work/monitor"
+  mkdir -p "$dir/data/account"
+  echo sample > "$dir/data/account/mahjong.sqlite"
+  for mode in volume bind; do
+    if [[ $mode == bind ]]; then
+      export MAHJONG_PACKAGE_DIR="$dir" TEST_OLD_MOUNT="bind $dir/data" TEST_BIND="$dir/data"
+      sequence='container inspect create inspect stop rename start exec rename rm'
+    else
+      export TEST_OLD_MOUNT='volume mahjong-data'
+      sequence='container inspect create stop rename start exec rename rm'
+    fi
+    for state in missing disabled enabled unknown; do
+      export TEST_MONITOR=disabled
+      if [[ $state == missing ]]; then rm -f -- "$work/monitor.owner"
+      else printf 'mahjong-monitor-v1 %s 932 932 %064d %064d\n' "$state" 0 1 > "$work/monitor.owner"; fi
+      if [[ $state == enabled ]]; then export TEST_MONITOR="$work/monitor"; fi
+      MAHJONG_ACCOUNT_ENV="$work/explicit config.env" MAHJONG_VOICE_ENV="$work/explicit voice.env" \
+        TEST_ENV_FILE="$work/explicit config.env" TEST_VOICE_FILE="$work/explicit voice.env" \
+        check_case "$mode 采集挂载 $state" 成功 "$sequence" "$work/monitor-run.sh" --local 2.0.5
+    done
+  done
+  unset MAHJONG_PACKAGE_DIR TEST_MONITOR TEST_OLD_MOUNT TEST_BIND
+fi
 
 # Exercise the alternate entry point with no access to real Docker or /etc.
 export MAHJONG_ACCOUNT_ENV="$work/explicit config.env" MAHJONG_VOICE_ENV="$work/explicit voice.env"

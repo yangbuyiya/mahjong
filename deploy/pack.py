@@ -238,8 +238,13 @@ def write_installer(image, package, tag, arch):
     sha = file_hash(image)
     header = (DEPLOY / "install.sh.in").read_text(encoding="utf-8")
     run = (DEPLOY / "run.sh").read_text(encoding="utf-8")
+    sampler = (DEPLOY / "monitor.sh").read_text(encoding="utf-8").rstrip()
+    monitor = (DEPLOY / "monitor-install.sh.in").read_text(encoding="utf-8")
+    monitor = monitor.replace("@MONITOR_SCRIPT@", sampler).rstrip() + "\n"
     header = (header.replace("@ARCH@", arch).replace("@TAG@", tag)
               .replace("@SIZE@", str(image.stat().st_size)).replace("@SHA256@", sha)
+              .replace("@MONITOR_INSTALL@", monitor.rstrip())
+              .replace("@MONITOR_SHA256@", hashlib.sha256(monitor.encode()).hexdigest())
               .replace("@RUN_SCRIPT@", run.rstrip()))
     with package.open("wb") as dst, image.open("rb") as src:
         dst.write((header.rstrip() + "\n").encode())
