@@ -1,5 +1,19 @@
 /* Friend room, agreement and score columns */
 .friend-panel .slots {margin-bottom:14px}
+#waiting .invite-seat {margin:0;min-width:0;color:var(--jade)}
+#waiting .invite-seat .face {color:inherit;border:1px dashed currentColor;background:#fff9e963}
+[data-skin=spring] #waiting .invite-seat {color:#9e240e}
+.waiting-info {min-width:0;display:flex;align-items:center;justify-content:center;white-space:pre}
+.waiting-info span {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.waiting-info:has(.pending-invites:not(:empty)) span:first-child {display:none}
+.pending-invites {color:var(--jade);font-weight:600}
+[data-skin=spring] .pending-invites {color:#a52c16}
+#results .rank-friend {display:flex;min-width:0;align-items:center;gap:.3em}
+#results .add-seat {
+  flex:none;width:max(26px,2em);height:max(24px,1.75em);min-height:0;padding:0;margin:0;border-radius:1em;
+  color:var(--jade);border:1px solid #cba96b;background:#fffbeca3
+}
+[data-skin=spring] #results .add-seat {color:#a52c16;background:#ffe6c3}
 #waiting .friend-panel .agreement,#results .agreement {
   width:max-content;max-width:100%;margin:.55em auto 0;min-height:2.5em;
   display:flex;align-items:center;justify-content:center;gap:.8em;

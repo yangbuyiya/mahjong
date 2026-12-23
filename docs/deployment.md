@@ -2,15 +2,22 @@
 
 游戏前后端在同一个镜像里。以下以 **Linux x86_64 服务器、宿主机 Nginx、麻将专用子域名** 为例。继续使用原有域名、证书和 443 端口。无需 Compose，服务器无需安装 Node.js。三种玩法共用一个容器。
 
-**只玩游客局，直接部署即可。** 如需邮箱登录和战绩，首次启动前在服务器[配置账号](#开启邮箱登录和战绩)。已有部署请先核对以下升级步骤。
+**只玩游客局，直接部署即可。** 如需邮箱登录、战绩和好友功能，首次启动前在服务器[配置账号](#开启邮箱登录和战绩)。已有部署请先核对以下升级步骤。
 
 ## 升级和牌局恢复
 
 1. **从 1.9.2 或更早版本首次升级时，先让所有牌友结束并离桌。** 旧版只在内存中运行牌局，无法为旧桌补存档。保留旧安装包和原配置，已有数据库时先[停服备份](#备份和恢复)。
-2. 使用原数据卷，按下方[离线部署](#方案一--离线部署)或镜像拉取流程启动 1.9.3。数据库启动时自动建表。容器继续用 `MAHJONG_DATA_DIR=/data/account`，无需额外数据库容器。不启用邮箱时，游客也会保存当前局，个人历史战绩仍只对登录玩家开放。
+2. 使用原数据卷，按下方[离线部署](#方案一--离线部署)或镜像拉取流程启动 1.9.4。数据库启动时自动建表。容器继续用 `MAHJONG_DATA_DIR=/data/account`，无需额外数据库容器。不启用邮箱时，游客也会保存当前局，个人历史战绩仍只对登录玩家开放。
 3. **同一个数据卷只运行一个游戏实例。** 对支持相同存档格式的版本，保留卷重启即可恢复好友房、已开局的匹配和练习，保留好友房组内累计分。未凑齐四人的队列需要重新匹配。跨到无法读取存档的旧版前，先清桌并备份，防止再次升级时恢复过期牌桌。
 
 服务恢复后，未回来的真人由电脑临时代打，本局结束前可以接回。整桌无人在线时电脑打完本局，正常结算后散桌。有真人在线时按原规则续局。游客需保留原浏览器标签页，登录玩家可在另一台设备重新登录同一账号接手。演练时请用测试桌，避免电脑替真实玩家出牌。
+
+### 好友数据升级和回退
+
+1. 从 1.9.3 升级前，保存旧安装包和账号配置，空桌后[备份完整数据目录](#备份和恢复)。记录原卷名。单容器默认用 `mahjong-data`，Compose 默认用 `sichuan-mahjong_game_data`。
+2. 沿用原卷和账号配置启动 1.9.4。启用账号时会在现有 SQLite 中增量建表，无需额外服务或新环境变量。已有账号从空好友列表开始，历史对手不会自动成为好友。游客仍能用链接、扫码和房号加入。
+3. 刷新浏览器，用两个测试账号互加好友，在好友房确认能收到邀请。重启后检查好友列表、待处理申请、黑名单与邀请偏好。原邀请已失效，需重新邀请。备份中包含好友关系，请按账号数据同样保护。
+4. 需要回退到 1.9.3 时，等所有人离桌，再备份当前数据并使用原配置和原卷执行旧包，例如 `bash mahjong-1.9.3-amd64.run`。旧版可继续使用原账号和战绩，忽略新增的好友表。浏览器刷新后确认能登录。再升级到 1.9.4 时仍使用这个卷，验证好友信息恢复。仅在需要将全部数据回到旧时间点时才恢复旧备份，以免丢失备份后的变更。
 
 ## 开启邮箱登录和战绩
 
@@ -26,7 +33,7 @@
 **从旧版离线包升级**时，若要继续使用原有的 `/etc/mahjong/account.env`，每次安装或更新都可在安装命令前指定该路径。
 
 ```bash
-MAHJONG_ACCOUNT_ENV=/etc/mahjong/account.env bash mahjong-1.9.3-amd64.run
+MAHJONG_ACCOUNT_ENV=/etc/mahjong/account.env bash mahjong-1.9.4-amd64.run
 ```
 
 也可将原文件迁到新版安装包所在的私有目录，保留文件名 `account.env` 和权限 `600`，并在启动前执行 `unset MAHJONG_ACCOUNT_ENV` 取消旧设置。
@@ -56,7 +63,7 @@ MAHJONG_ACCOUNT_ENV=/etc/mahjong/account.env bash mahjong-1.9.3-amd64.run
 
 ### Linux DO 邮箱直连
 
-从 1.9.1 或 1.9.2 升级到 1.9.3 时，已设 `SMTP_CONNECT_IP=auto` 可沿用原配置。默认省略该项或留空，按域名连接。只有 Linux DO 邮箱的 465 隐式 TLS 支持直连。若要开启自动选址，在服务器的 `account.env` 中替换以下四项，保留其余账号配置，然后重新部署。
+从 1.9.1、1.9.2 或 1.9.3 升级到 1.9.4 时，已设 `SMTP_CONNECT_IP=auto` 可沿用原配置。默认省略该项或留空，按域名连接。只有 Linux DO 邮箱的 465 隐式 TLS 支持直连。若要开启自动选址，在服务器的 `account.env` 中替换以下四项，保留其余账号配置，然后重新部署。
 
 ```dotenv
 SMTP_HOST=mail.linux.do
@@ -97,14 +104,14 @@ docker exec mahjong node server/account/check-mail.js
 
 ## 方案一 · 离线部署
 
-服务器执行 `uname -m`。如果是 `x86_64`，将 `release/mahjong-1.9.3-amd64.run` 以二进制方式上传。需要自行打包时，在 Windows 项目根目录执行 `.\deploy\pack.cmd`。若为 `aarch64`，执行 `.\deploy\pack.cmd --arch arm64`，上传和执行时把文件名中的 `amd64` 改成 `arm64`。
+服务器执行 `uname -m`。如果是 `x86_64`，将 `release/mahjong-1.9.4-amd64.run` 以二进制方式上传。需要自行打包时，在 Windows 项目根目录执行 `.\deploy\pack.cmd`。若为 `aarch64`，执行 `.\deploy\pack.cmd --arch arm64`，上传和执行时把文件名中的 `amd64` 改成 `arm64`。
 
-游客模式只需上传新版 `.run`。启用账号时，将独立的 `account.env` 另行上传或创建在同一个私有目录。例如，执行 `bash /opt/mahjong/mahjong-1.9.3-amd64.run` 时，默认读取 `/opt/mahjong/account.env`。下次更新只需替换安装包，保留原配置。
+游客模式只需上传新版 `.run`。启用账号时，将独立的 `account.env` 另行上传或创建在同一个私有目录。例如，执行 `bash /opt/mahjong/mahjong-1.9.4-amd64.run` 时，默认读取 `/opt/mahjong/account.env`。下次更新只需替换安装包，保留原配置。
 
 在服务器的上传目录中，用有 Docker 权限的账号运行以下命令。
 
 ```bash
-bash mahjong-1.9.3-amd64.run
+bash mahjong-1.9.4-amd64.run
 curl -fsS http://127.0.0.1:13000/healthz
 ```
 
@@ -116,7 +123,7 @@ curl -fsS http://127.0.0.1:13000/healthz
 
 在阿里云 ACR 确认有 `yby6/mahjong` 仓库，建议用私有仓库。以下默认沿用杭州仓库域名。以控制台的「访问凭证」和「仓库基本信息」为准。若控制台给出 `crpi-...` 新域名，须在本机和服务器使用相同域名。参见[阿里云推送和拉取镜像](https://help.aliyun.com/zh/acr/user-guide/use-a-container-registry-personal-edition-instance-to-push-and-pull-images)。
 
-在 Windows 运行 `.\deploy\pack.cmd` 生成 1.9.3 镜像归档，准备好 crane 工具后，在项目根目录的 PowerShell 执行以下命令。按提示在本机输入 ACR 登录名和镜像仓库访问密码，或使用 `deploy/.local-config`。仓库凭证和服务器发信设置分开保存。
+在 Windows 运行 `.\deploy\pack.cmd` 生成 1.9.4 镜像归档，准备好 crane 工具后，在项目根目录的 PowerShell 执行以下命令。按提示在本机输入 ACR 登录名和镜像仓库访问密码，或使用 `deploy/.local-config`。仓库凭证和服务器发信设置分开保存。
 
 ```powershell
 .\deploy\push.cmd --archive
@@ -134,7 +141,7 @@ bash run.sh
 curl -fsS http://127.0.0.1:13000/healthz
 ```
 
-脚本会拉取 `registry.cn-hangzhou.aliyuncs.com/yby6/mahjong:1.9.3`，以 `mahjong` 为容器名启动，映射 `127.0.0.1:13000:3000`，验证首页和 WebSocket 握手。健康接口返回 `{"ok":true}`。无需在云安全组开放 13000。若同名容器由其他命令创建，脚本会退出并保留原容器。
+脚本会拉取 `registry.cn-hangzhou.aliyuncs.com/yby6/mahjong:1.9.4`，以 `mahjong` 为容器名启动，映射 `127.0.0.1:13000:3000`，验证首页和 WebSocket 握手。健康接口返回 `{"ok":true}`。无需在云安全组开放 13000。若同名容器由其他命令创建，脚本会退出并保留原容器。
 
 ## 接入已有 Nginx
 
@@ -183,7 +190,7 @@ backup="mahjong-$(date +%Y%m%d-%H%M%S).tar.gz"
 )
 ```
 
-**需要恢复时才执行下列命令。** 先设置 `image` 为已加载的兼容游戏镜像，如 `mahjong:1.9.3`，`backup` 为可信备份路径。将同一次备份完整解压到全新卷并检查数据库，保留原卷，避免混用其他版本的 WAL 文件。确认输出 `ok` 后，保持导出的卷名重新执行部署。下次升级也使用同一卷名，切回旧卷可恢复旧数据。
+**需要恢复时才执行下列命令。** 先设置 `image` 为已加载的兼容游戏镜像，如 `mahjong:1.9.4`，`backup` 为可信备份路径。将同一次备份完整解压到全新卷并检查数据库，保留原卷，避免混用其他版本的 WAL 文件。确认输出 `ok` 后，保持导出的卷名重新执行部署。下次升级也使用同一卷名，切回旧卷可恢复旧数据。
 
 ```bash
 export MAHJONG_DATA_VOLUME="mahjong-restore-$(date +%s)"
@@ -195,8 +202,8 @@ docker run --rm --network none --mount "type=volume,src=$MAHJONG_DATA_VOLUME,dst
 
 ## 备用操作
 
-- **只有镜像归档时**　将镜像与 `run.sh` 上传后，[导入镜像](https://docs.docker.com/reference/cli/docker/image/load/)并运行 `docker load -i mahjong-amd64.tar.gz && bash run.sh --local 1.9.3`，随后接入 Nginx。按架构和实际版本号调整命令。源码包 `mahjong.tar.gz` 不能作为镜像导入。
+- **只有镜像归档时**　将镜像与 `run.sh` 上传后，[导入镜像](https://docs.docker.com/reference/cli/docker/image/load/)并运行 `docker load -i mahjong-amd64.tar.gz && bash run.sh --local 1.9.4`，随后接入 Nginx。按架构和实际版本号调整命令。源码包 `mahjong.tar.gz` 不能作为镜像导入。
 - **更换仓库**　用 `ALIYUN_REGISTRY`、`NAMESPACE`、`IMAGE_NAME` 环境变量覆盖默认值。例：本机 PowerShell 设置 `$env:ALIYUN_REGISTRY='你的ACR域名'`，服务器 Bash 设置 `export ALIYUN_REGISTRY='你的ACR域名'` 并执行 `docker login "$ALIYUN_REGISTRY"`。ARM 版发布前在 PowerShell 设置 `$env:DOCKER_PLATFORM='linux/arm64'`。
-- **从源码构建并发布**　在有 Docker Buildx 的开发机，先登录或按 [配置样例](../deploy/.local-config.example) 填写仅自己可读的 `deploy/.local-config`。执行 `bash deploy/push.sh 1.9.3`，Windows 也可执行 `.\deploy\push.cmd 1.9.3`。新代码须重新构建，勿加 `--archive`。服务器执行 `bash run.sh 1.9.3`。可先传 `--dry-run` 预览目标。其他版本请同步更换推送和启动标签。
+- **从源码构建并发布**　在有 Docker Buildx 的开发机，先登录或按 [配置样例](../deploy/.local-config.example) 填写仅自己可读的 `deploy/.local-config`。执行 `bash deploy/push.sh 1.9.4`，Windows 也可执行 `.\deploy\push.cmd 1.9.4`。新代码须重新构建，勿加 `--archive`。服务器执行 `bash run.sh 1.9.4`。可先传 `--dry-run` 预览目标。其他版本请同步更换推送和启动标签。
 - **Nginx 也在容器里**　普通桥接网络下，Nginx 容器的 127.0.0.1 指向它自身。将两个容器接入同一个用户自定义 Docker 网络，代理改成 `http://mahjong:3000`。每次替换游戏容器后重新接入该网络并重载 Nginx。
 - **新服务器没有反向代理**　可按[另一套 Caddy 部署说明](deployment-caddy.md)操作。已有 Nginx 占用 80/443 时不要运行 `deploy/deploy.sh`。

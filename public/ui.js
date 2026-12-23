@@ -19,6 +19,8 @@ const shapes = {
   copy:'<rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V4q0-1-1-1H4Q3 3 3 4v10q0 1 1 1h1"/>',
   log:'<path d="M8 6h13M8 12h13M8 18h13M3 6h1m-1 6h1m-1 6h1"/>',
   player:'<circle cx="12" cy="8" r="4"/><path d="M4 21v-2a8 6 0 0 1 16 0v2"/>',
+  friends:'<circle cx="9" cy="8" r="3.5"/><path d="M2 20v-1a7 5 0 0 1 14 0v1M15 5a3.5 3.5 0 0 1 0 6.6M18 14q4 1 4 6"/>',
+  addFriend:'<circle cx="8.5" cy="7" r="3.5"/><path d="M2 20v-1a6.5 5.5 0 0 1 13 0v1M19 7v7m-3.5-3.5h7"/>',
 }
 export const icon = name => `<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.85">${shapes[name]}</svg>`
 export const $ = selector => document.querySelector(selector)

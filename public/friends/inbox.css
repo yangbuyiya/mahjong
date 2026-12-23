@@ -1,0 +1,37 @@
+#invitations {
+  --invite-accent:var(--jade);
+  position:fixed;z-index:7;right:max(4vw,env(safe-area-inset-right));top:max(18dvh,82px);
+  width:min(47vw,342px);max-height:66dvh;padding:5px;overflow-y:auto;scrollbar-width:thin;
+  display:grid;gap:10px;overscroll-behavior:contain;font-size:clamp(14px,1.1vw,16px);
+  filter:drop-shadow(0 6px 10px #2516063d)
+}
+[data-skin=spring] #invitations {--invite-accent:#a02412;color:#611b0a}
+body:has(dialog[open]) #invitations,body:not([data-screen=lobby]) #invitations {display:none}
+.invitation {
+  background:linear-gradient(145deg,#fffef3,#ffeeca);padding:1em;text-align:center;
+  border:1px solid #ab7437;border-radius:17px;box-shadow:inset 0 0 0 3px #fffbee,inset 0 0 0 4px #dab174
+}
+.invitation div {display:flex;align-items:center;gap:.56em;white-space:nowrap}
+.invite-from {color:var(--invite-accent)}
+.invite-from strong {overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.invite-from span {
+  margin-left:auto;border:1px solid #d4b16c;border-radius:24px;padding:.2em .5em;
+  font-size:.82em;font-variant-numeric:tabular-nums;color:#785329;background:#fff6e4
+}
+.invitation p {color:#704725;font-size:.88em;margin:.54em 0}
+.invitation button {
+  font-size:.94em;min-height:2.66em;border-radius:.68em;border:1px solid #dbb373;flex:1;
+  color:var(--invite-accent);background:#fff9e9
+}
+.invitation [data-social=accept] {
+  flex:1.48;background:linear-gradient(135deg,#fff2,#0001),var(--invite-accent);
+  color:#fff6d8;box-shadow:inset 0 1px 1px #fffbdb85
+}
+@media(max-width:720px){
+  #invitations {width:49vw;right:max(2vw,env(safe-area-inset-right))}
+  .invitation {padding:.75em}
+  .invitation div {gap:.36em}
+}
+@media(max-aspect-ratio:1.22){
+  #invitations {top:max(126px,17dvh);right:50%;width:min(94vw,360px);transform:translateX(50%);max-height:32dvh}
+}

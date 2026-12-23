@@ -1,6 +1,6 @@
 {
   "name": "sichuan-mahjong",
-  "version": "1.9.3",
+  "version": "1.9.4",
   "private": true,
   "type": "module",
   "engines": {
@@ -17,7 +17,8 @@
     "test:guidance": "node scripts/guidance-check.js && node scripts/highlight-check.js && node scripts/countdown-check.js",
     "test:series": "node scripts/series-check.js && node scripts/qr-check.js && node scripts/report-check.js",
     "test:account": "node scripts/account-check.js && node scripts/account-ui-check.js",
-    "test:handoff": "node scripts/handoff-check.js"
+    "test:handoff": "node scripts/handoff-check.js",
+    "test:friends": "node scripts/friends-check.js"
   },
   "dependencies": {
     "nodemailer": "10.6.10",

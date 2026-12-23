@@ -29,6 +29,16 @@ body[data-screen=lobby] .lobby-personal{
 .lobby-personal button{height:2.8em;padding:0 1em;gap:.34em;border-radius:2em;white-space:nowrap}
 .lobby-personal button+button{order:2}
 .lobby-personal svg{color:var(--jade)}
+.lobby-personal [data-do=friends]{position:relative}
+.lobby-personal [data-do=friends]::before{content:"";position:absolute;left:0;height:1.12em;border-left:1px solid #b9844480}
+.lobby-personal [data-do=friends] span{
+  position:absolute;right:-.2em;top:-.42em;min-width:1.65em;line-height:1.48;padding:0 .25em;
+  background:#c43019;color:white;border-radius:1em;border:1px solid #ffe4a4;font-size:.82em
+}
+@media(max-width:870px) and (orientation:landscape){
+  body[data-screen=lobby] .lobby-personal:has([data-do=friends]:not([hidden])) button{padding-inline:.68em}
+  body[data-screen=lobby] .lobby-personal:has([data-do=friends]:not([hidden])) svg{display:none}
+}
 @media(max-width:700px){
   body[data-screen=lobby] .lobby-personal{font-size:13px;margin-left:.5em}
   .lobby-personal button{padding:0 .7em}

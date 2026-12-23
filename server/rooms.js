@@ -5,6 +5,7 @@ import { createWinWindow } from './win-window.js'
 import { FriendSeries } from './series.js'
 import { captureSeats } from './account/history.js'
 import { SeatManager } from './session/seat-manager.js'
+import { Friends } from './friends/index.js'
 import { active, releaseAbsent, restoreTables, storageFault } from './persistence/recovery.js'
 import { sayings } from '../public/sayings.js'
 
@@ -62,11 +63,13 @@ export class Rooms {
     this.sessions = this.seats.sessions
     this.queues = ['sichuan', 'changsha', 'hongzhong'].map(variant => ({ variant, waiting: new Set() }))
     this.rooms = new Map()
+    if (accounts?.db) this.friends = new Friends(this,send)
     restoreTables(this)
   }
 
   dispose() {
     clearTimeout(this.retry)
+    this.friends?.dispose()
     for (const p of this.sessions.values()) clearTimeout(p.expire)
     for (const room of this.rooms.values()) clearTimeout(room.timer)
     this.sessions.clear()
@@ -142,6 +145,7 @@ export class Rooms {
           welcome()
           this.state(p)
         }
+        if (!this.failed) this.friends?.connect(p)
       } else if (p.ws === ws) {
         this.command(p, msg)
       }
@@ -154,6 +158,7 @@ export class Rooms {
       this.dequeue(p)
       this.expireLater(p)
       if (p.room) this.refresh(p.room)
+      this.friends?.disconnect(p)
     })
   }
 
@@ -191,11 +196,15 @@ export class Rooms {
   command(p, msg) {
     const ws = p.ws
     switch (msg?.type) {
+      case 'friend':
+        if (this.friends) return this.friends.command(p,msg)
+        return send(ws,{type:'friendResult',action:msg.action,ok:false,message:'请先登录'})
       case 'ping':
         return send(ws, { type: 'pong' })
       case 'cancel':
         if (!this.dequeue(p)) return error(ws, '当前不在匹配队列')
-        return this.state(p)
+        this.state(p)
+        return this.friends?.sync([p.uid])
       case 'leave':
         // A delayed waiting-room click must never resign from a newly started game.
         if (!sameRound(p.room, msg) || msg.screen !== (p.room.game ? 'game' : 'room')) {
@@ -220,11 +229,13 @@ export class Rooms {
       case 'interact':
         return this.interact(p, msg)
     }
-    if (p.room || this.queueOf(p)) return error(ws, '请先离开当前牌桌或取消匹配')
-    if (p.uid && ['create','join','practice','match'].includes(msg?.type)) {
-      if (this.seats.occupied(p.uid,p)) return error(ws,'此账号已在房间内，重新登录可接手原座')
-      if (this.queues.some(q=>[...q.waiting].some(m=>m.uid===p.uid))) return error(ws,'此账号已在匹配中')
+    if (msg?.type==='join') {
+      const problem = this.join(p,this.rooms.get(msg.code))
+      if (problem) error(ws,problem)
+      return
     }
+    const problem = this.entryProblem(p,['create','practice','match'].includes(msg?.type))
+    if (problem) return error(ws,problem)
     switch (msg?.type) {
       case 'name': {
         const name = playerName(msg.name)
@@ -240,23 +251,34 @@ export class Rooms {
           }
         }
         p.name = name
+        if (p.uid) this.friends?.sync([p.uid],[],[p.uid])
         return this.state(p)
       }
       case 'create':
         return this.start(p, 'private', msg.variant)
-      case 'join': {
-        const room = this.rooms.get(msg.code)
-        if (!room || room.mode !== 'private') return error(ws, '没有找到该房间，请检查房号')
-        if (room.game || room.players.length >= 4) return error(ws, '房间已满或已经开局')
-        if (p.uid && room.players.some(m=>m.uid===p.uid)) return error(ws,'此账号已在房间内')
-        return this.enter(room, [p])
-      }
       case 'practice':
       case 'match':
         return this.start(p, msg.type, msg.variant)
       default:
         error(ws, '未知操作')
     }
+  }
+
+  entryProblem(p,checkAccount=true) {
+    if (p.room || this.queueOf(p)) return '请先离开当前牌桌或取消匹配'
+    if (!p.uid || !checkAccount) return
+    if (this.seats.occupied(p.uid,p)) return '此账号已在房间内，重新登录可接手原座'
+    if (this.queues.some(q=>[...q.waiting].some(m=>m.uid===p.uid))) return '此账号已在匹配中'
+  }
+
+  // QR codes, typed room codes and invitations compete for the same seats.
+  join(p,room) {
+    const problem = this.entryProblem(p)
+    if (problem) return problem
+    if (!room || room.mode!=='private' || this.rooms.get(room.code)!==room) return '没有找到该房间，请检查房号'
+    if (room.game || room.players.length>=4) return '房间已满或已经开局'
+    if (p.uid && room.players.some(m=>m.uid===p.uid)) return '此账号已在房间内'
+    this.enter(room,[p])
   }
 
   queueOf(p) {
@@ -287,7 +309,10 @@ export class Rooms {
       for (const m of waiting) if (!online(m)) waiting.delete(m)
       if (p.uid && [...waiting].some(m=>m.uid===p.uid)) return error(p.ws,'此账号已在匹配中')
       waiting.add(p)
-      if (waiting.size < 4) return this.notifyQueue(queue)
+      if (waiting.size < 4) {
+        this.notifyQueue(queue)
+        return this.friends?.sync([p.uid])
+      }
       players = Array.from(waiting)
       waiting.clear()
     }
@@ -335,6 +360,7 @@ export class Rooms {
     } else {
       this.refresh(room)
     }
+    this.friends?.sync([p.uid],[room])
   }
 
   configureSeries(p, msg) {
@@ -478,6 +504,8 @@ export class Rooms {
 
   refresh(room,beforeState) {
     let closeAfter = false
+    const settled = room.game?.phase === 'over'
+    const released = settled && room.recoveredHand ? room.players.map(p=>p.uid) : []
     room.unattended = !!room.recoveredHand && active(room) && !room.players.some(p=>!p.bot && online(p))
     if (room.game?.phase === 'over') {
       room.series?.settle(room.round,room.game)
@@ -497,6 +525,7 @@ export class Rooms {
       room.game = createGame(room.variant)
     }
     const g = room.game
+    const starting = g && room.step == null
     // A partial simultaneous decision, refresh or reconnect must not extend the window.
     if (g && g.step !== room.step) {
       if (room.step == null) {
@@ -522,11 +551,13 @@ export class Rooms {
     if (closeAfter) {
       clearTimeout(room.timer)
       this.rooms.delete(room.code)
+      this.friends?.sync(released,[room])
       return
     }
     beforeState?.()
     for (const p of room.players) if (p.ws) this.state(p)
     this.schedule(room)
+    if (!g || starting || settled) this.friends?.sync(released,[room])
   }
 
   // An early timeout only needs rearming. Do not resend an unchanged step.

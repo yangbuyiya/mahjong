@@ -37,6 +37,7 @@
     <nav class="lobby-personal" aria-label="个人服务">
       <button type="button" data-do="account" aria-haspopup="dialog"><i data-icon="player"></i><span>账号</span></button>
       <button type="button" data-do="history" aria-haspopup="dialog"><i data-icon="log"></i><span>战绩</span></button>
+      <button type="button" data-do="friends" aria-haspopup="dialog" hidden><i data-icon="friends"></i>好友<span hidden></span></button>
     </nav>
     <button class="round back" data-do="exit" title="离开牌桌" aria-label="离开牌桌"><i data-icon="exit"></i></button>
     <div class="tools">
@@ -84,6 +85,7 @@
     </form>
   </dialog>
   <aside id="notice" role="status"></aside>
+  <aside id="invitations" aria-label="好友邀约" hidden></aside>
   <div id="lost" hidden>连接已断开，正在重连…</div>
 </body>
 </html>

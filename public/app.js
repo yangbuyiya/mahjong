@@ -8,6 +8,7 @@ import { syncSkin } from './skin.js'
 import { interact, hearInteraction, clearInteractions } from './interactions.js'
 import { agreement, canConfigure, configureSeries, inviteBox, loadQr, loadReport } from './series/room.js'
 import { releaseSeat, resumeNotice } from './handoff.js'
+import { createSocial } from './social.js'
 
 document.querySelectorAll('[data-icon]').forEach(el => el.outerHTML = icon(el.dataset.icon))
 audioButton()
@@ -20,6 +21,7 @@ const nick = localStorage.getItem('name') || '牌友' + Math.floor(1000 + Math.r
 $('#name').textContent = nick
 let state, socket, lan, retry=500, ready=false, queueStart=0, ping, first=true
 const loadAccount = lazyPanel('/account/panel')
+const social = createSocial(send)
 let user = null, enabled = false, reconnect
 const invitation = new URLSearchParams(location.search).get('room')
 if (invitation !== null) history.replaceState(null,'','/')
@@ -32,6 +34,7 @@ function send(type, fields={}) {
 // A game token belongs to the current identity only. Reconnect with the new
 // HttpOnly cookie, never with an account number supplied by the client.
 function accountChanged() {
+  social.reset()
   sessionStorage.removeItem('session')
   $('#modal').close()
   $('#modal').replaceChildren()
@@ -64,6 +67,7 @@ function connect() {
         }
         enabled = !!message.accounts
         user = message.user ?? null
+        social.identify(user?.uid)
         $('[data-do=account] span').textContent = user?'我的':'账号'
         retry=500
         ready=true
@@ -94,10 +98,12 @@ function connect() {
         if($('#modal').open && $('#modal .warning')) $('#modal .warning').textContent=message.message
         else { $('#modal').close(); toast(message.message) }
         break
+      default: social.receive(message)
     }
   }
   socket.onclose = e => {
     if (ws!==socket) return
+    social.reset()
     resetVoice()
     suspendTable()
     clearInteractions()
@@ -152,6 +158,8 @@ function waiting(s) {
     const player=s.players?.[i]
     const occupied=queue ? i<s.count : !!player
     const me=queue ? i===0 : i===s.seat
+    if (!occupied && s.mode==='private' && user) return `<button type="button" class="slot invite-seat" data-do="friends" aria-haspopup="dialog">
+      <span class="face" aria-hidden="true">+</span><strong>邀请好友</strong></button>`
     return `<div class="slot"><span class="face ${me?'game-logo':occupied?'seated':''}">${me?'':occupied?icon('player'):'+'}
       ${s.hostSeat===i?'<span class="host-badge">房主</span>':''}</span>
       <strong>${me?'我':player?esc(player.name):occupied?'牌友':'等待中'}</strong>
@@ -163,8 +171,8 @@ function waiting(s) {
     <p>${queue?'正在寻找真人牌友':s.round>1?'第 '+s.round+' 局 · 等待新牌友加入原房间':'房间号'}</p>
     <div class="digits" id="digits">${queue?'00:00':s.code}</div>
     <div class="slots">${slots}</div>
-    <p>${queue?s.count:s.players.length} / 4 人 · ${queue?'匹配到四人自动开局':s.players.some(p=>!p.online)?'等待牌友重连':
-      s.players.length===1?'两人起可邀请电脑':fill?'四人到齐自动开局':'房主可补齐或等满四人'}</p>
+    <p class="waiting-info">${queue?s.count:s.players.length} / 4 人 · <span>${queue?'匹配到四人自动开局':s.players.some(p=>!p.online)?'等待牌友重连':
+      s.players.length===1?'两人起可邀请电脑':fill?'四人到齐自动开局':'房主可补齐或等满四人'}</span><span class="pending-invites" role="status"></span></p>
     ${queue?'':`${agreement(s)}${inviteBox(invite)}
       <div class="room-actions">
         <button class="${fill?'ivory':'jade'}" data-do="copy">${icon('copy')}复制邀请链接</button>
@@ -205,12 +213,14 @@ function render(s,initialSnapshot) {
     document.body.dataset.screen=s.screen
     $('#lobby').hidden=!lobby
     $('#waiting').hidden=lobby||game
+    if (lobby||game) $('#waiting').replaceChildren()
     $('#table').hidden=!game
   }
   if (changed || s.screen!==state?.screen) syncSkin()
   if (!game&&!lobby) waiting(s)
   if (game) updateTable(s,initialSnapshot)
   state=s
+  social.screen(s)
   updateClock()
 }
 
@@ -231,6 +241,7 @@ document.addEventListener('click', async e=>{
   if (state?.game?.phase==='win' && !['exit','leave','close','voice','music','sound','full','trustee'].includes(action)) return
   if(action!=='sound') play()
   switch(action) {
+    case 'friends': return social.open()
     case 'account': case 'history': {
       if (!ready) return toast('正在连接，请稍候')
       const active = socket

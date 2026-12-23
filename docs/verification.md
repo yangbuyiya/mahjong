@@ -2,6 +2,17 @@
 
 Windows 上使用 Node.js 26.13.0、Chrome 和独立 WebSocket 会话验证。可由项目根目录执行 `npm test` 及 `npm run test:browser -- --screenshots` 复测。脚本用临时端口，浏览器验收需要 Chrome。
 
+## 1.9.4 好友与在线邀请
+
+- `npm test` 通过 199 项。新增的三组好友测试共 38 项，涵盖 SQLite 事务回滚、同名和换座、双向申请、越权、登录撤销、跨端同步、断线保座、重启和写盘失败。用可控时钟验证发出后 29,999 毫秒仍可加入，30,000 毫秒起拒绝。
+- `test/friends-network.test.js` 使用独立 HTTP 和 WebSocket 会话。红中首局结算后从原座发申请，在另一端同意，普通成员回房邀请。房号加入与接受邀请竞争最后一个座位，仅成功入座者拿到手牌，四人能原桌续局。另验证四川和长沙的邀请流程。
+- `npm run test:friends -- --screenshots` 通过。使用经典和新春皮肤，在 1280×720、844×390 和 568×320 检查按需加载与失败重试、申请提醒、免打扰、已有弹窗、多份邀请、换玩法撤邀、满房和换号清屏。冻结接收页面，实际等待 30 秒后恢复，邀请已撤下。可查看[结算加好友](screenshots/friends-results.png)、[好友列表](screenshots/friends-contacts.png)和[收到邀请](screenshots/friends-accept.png)。
+- `npm run test:account`、`test:handoff`、`test:bots`、`test:series`、`test:round` 和 `test:browser` 通过，复测游客入房、账号登录、换端、补电脑、扫码、累计计分、托管和原桌续局。
+- 本机用 80 个互为好友的模拟账号触发一轮状态同步，每个账号只读取一次好友资料，未额外逐对查询邀请偏好。使用内存库和模拟连接，仅验证查询次数。
+- 在隔离目录使用同一 SQLite 数据库，从 1.9.3 升级到 1.9.4，重启后回退到 1.9.3，再升至 1.9.4。核对四个测试账号、原战绩、好友和待处理申请、黑名单及邀请偏好，确认旧邀请失效。各阶段通过 `quick_check` 与 `foreign_key_check`。关闭账号功能后仍可游客开房。
+
+本轮使用本机 Node.js 服务、模拟邮箱和 Chrome 横屏模拟，未部署到目标服务器。Docker 升级、真实邮件、实体手机和异地网络仍按[服务器验收清单](roadmap.md#目标服务器验收)检查。
+
 ## 1.9.3 牌局恢复和换端
 
 - `npm test` 通过 161 项。浏览器另用 `npm run test:bots` 确认真人补入、原桌续局、房主腾位和下一局四人开桌。`npm run test:voice` 验证了重连去重、一炮多响单次播报和过期不补播。

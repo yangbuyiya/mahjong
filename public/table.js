@@ -105,7 +105,7 @@ function result(){
       ${finishedVariant===state.variant?'':' · 下局'+variants[state.variant].label}</p>
     ${g.birds?.length?`<p class="birds">${finishedVariant==='changsha'?'扎鸟':'抓鸟'} · ${g.birds.map(tileName).join('、')}</p>`:''}
     ${series?`<div class="score-head"><span>第 ${series.number} 组 · ${series.index}/${series.length} 局</span><span>本局</span><span>累计</span><span>状态</span></div>`:''}
-    ${ranks.map(p=>`<div class="rank ${p.i===seat?'me':''}"><span>${winds[p.i]}</span>
+    ${ranks.map(p=>`<div class="rank ${p.i===seat?'me':''}" data-rank-seat="${p.i}"><span>${winds[p.i]}</span>
       <strong>${p.i===hostSeat?'<span class="rank-host">房主</span>':''}${esc(p.name)}${p.i===seat?'（我）':''}</strong>
       <span>${p.won?'已胡':'未胡'}</span><b>${pts(p.score)}</b>
       ${series?`<span class="aggregate">${totalFor(series,p.memberId)}</span>`:''}
