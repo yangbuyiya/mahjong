@@ -15,7 +15,7 @@ const fields = {
   logout: [],
 }
 
-export function createAuth({ db, sendCode, origin, onRevoke = () => {}, onLogin, now = Date.now }) {
+export function createAuth({ db, sendCode, origin, onRevoke = () => {}, onLogin, onActivity, now = Date.now }) {
   const allowed = originCheck(origin)
   const challenges = createChallenges(now, sendCode)
   const secure = origin?.startsWith('https:')
@@ -23,6 +23,11 @@ export function createAuth({ db, sendCode, origin, onRevoke = () => {}, onLogin,
   const flags = '; Path=/; HttpOnly; SameSite=Lax' + (secure ? '; Secure' : '')
   let busy = 0
   let closed = false
+  let gamePolicy
+  let site
+  function checkSite(req) {
+    if (site && (site.blocked() || req.siteEpoch!==site.epoch())) reject(503,'游戏正在维护，请稍后再试')
+  }
 
   db.exec(`CREATE TABLE IF NOT EXISTS accounts (
     uid INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT UNIQUE NOT NULL,
@@ -74,7 +79,7 @@ export function createAuth({ db, sendCode, origin, onRevoke = () => {}, onLogin,
 
   // Credential change and session rotation commit together. Disconnect sockets
   // afterwards so callbacks cannot observe or interrupt a partial transaction.
-  function rotate(req, res, change) {
+  function rotate(req, res, change, action) {
     const previous = cookieKey(req)
     const revoked = []
     let token = '', user
@@ -83,8 +88,12 @@ export function createAuth({ db, sendCode, origin, onRevoke = () => {}, onLogin,
       user = change(revoked)
       if (previous && remove.get(previous)) revoked.push({ key: previous })
       if (user) {
+        // A ban may have been approved while the password was being checked.
+        const problem = gamePolicy?.(user.uid)
+        if (problem) reject(403,problem)
         token = randomBytes(32).toString('hex')
         issue.run(digest(token), user.uid, now() + sessionSeconds * 1000)
+        onActivity?.(action, user.uid, now())
       }
       db.exec('COMMIT')
     } catch (err) {
@@ -97,25 +106,46 @@ export function createAuth({ db, sendCode, origin, onRevoke = () => {}, onLogin,
     return { user }
   }
 
-  async function authenticate(req, res, action, body, email, account) {
-    const password = body.password
-    if (!password.isWellFormed() || [...password].length < 10 || [...password].length > 128) {
-      reject(400, '密码需要 10 至 128 个字符')
-    }
-    const name = action === 'register' ? nickname(body.name) : null
-    challenges.attempt(email, action)
+  function validPassword(password) {
+    const length = [...password].length
+    return length >= 10 && length <= 128 && password.isWellFormed()
+  }
+
+  async function calculate(password, salt, before) {
     // Bound the 64 MiB scrypt jobs independently of the libuv worker count.
     if (busy >= 2) reject(429, '服务繁忙，请稍后再试')
-    if (action !== 'login') challenges.consume(email, action, body.code)
-    const salt = action === 'login' && account ? account.salt : randomBytes(16)
-    let verifier
+    before?.()
     busy++
     try {
-      verifier = await derive(password, salt, 32, scryptOptions)
+      const value = await derive(password, salt, 32, scryptOptions)
+      if (closed) reject(503, '账号服务已关闭')
+      return value
     } finally {
       busy--
     }
+  }
+
+  // The caller must recheck the revision inside its own write transaction.
+  // This operation never issues cookies or touches game sessions or seats.
+  async function verifyPassword(email, password) {
+    if (!validPassword(password)) return null
+    const row = lookup.get(email)
+    const value = await calculate(password, row?.salt ?? randomBytes(16))
+    if (!row || !timingSafeEqual(value, row.verifier) || !unchanged.get(row.uid, row.revision)) return null
+    return {uid: row.uid, revision: row.revision}
+  }
+
+  async function authenticate(req, res, action, body, email, account) {
+    const password = body.password
+    if (!validPassword(password)) reject(400, '密码需要 10 至 128 个字符')
+    const name = action === 'register' ? nickname(body.name) : null
+    challenges.attempt(email, action)
+    const salt = action === 'login' ? null : randomBytes(16)
+    const proof = action === 'login' ? await verifyPassword(email, password) : null
+    const verifier = action === 'login' ? null :
+      await calculate(password, salt, () => challenges.consume(email, action, body.code))
     if (closed) reject(503, '账号服务已关闭')
+    checkSite(req)
     return rotate(req, res, revoked => {
       if (action === 'register') {
         const user = register.get(email, name, salt, verifier)
@@ -131,12 +161,11 @@ export function createAuth({ db, sendCode, origin, onRevoke = () => {}, onLogin,
         return null
       }
       // A reset may have changed the hash while this login was awaiting scrypt.
-      const user = account && timingSafeEqual(verifier, account.verifier) &&
-        unchanged.get(account.uid, account.revision)
+      const user = proof && unchanged.get(proof.uid, proof.revision)
       if (!user) reject(401, '邮箱或密码错误')
       challenges.authenticated(email)
       return user
-    })
+    }, action)
   }
 
   async function route(req, res) {
@@ -150,9 +179,10 @@ export function createAuth({ db, sendCode, origin, onRevoke = () => {}, onLogin,
     challenges.request(peer)
     if (action === 'logout' && req.headers['content-length'] === '0') return rotate(req, res, () => null)
     const body = await readJson(req, fields[action])
+    checkSite(req)
     if (action === 'logout') return rotate(req, res, () => null)
     const email = address(body.email)
-    const account = lookup.get(email)
+    const account = action === 'login' ? null : lookup.get(email)
     if (action === 'code') {
       await challenges.issue(email, body.purpose, !!account, peer)
       return {}
@@ -162,6 +192,11 @@ export function createAuth({ db, sendCode, origin, onRevoke = () => {}, onLogin,
 
   return {
     canUse: allowed,
+    setMailObserver: challenges.observe,
+    setGamePolicy(policy) { gamePolicy = policy },
+    setSitePolicy(policy) { site = policy },
+    closeSessions(keys) { for (const {key} of keys) onRevoke(key) },
+    verifyPassword,
     session,
     valid: key => !!find(key),
     rename: (uid, name) => rename.get(nickname(name), uid),
@@ -169,7 +204,11 @@ export function createAuth({ db, sendCode, origin, onRevoke = () => {}, onLogin,
       res.setHeader('Cache-Control', 'no-store')
       res.setHeader('Content-Type', 'application/json; charset=utf-8')
       try {
-        res.end(JSON.stringify({ ok: true, ...await route(req, res) }))
+        req.siteEpoch=site?.epoch()
+        checkSite(req)
+        const result=await route(req,res)
+        checkSite(req)
+        res.end(JSON.stringify({ ok:true,...result }))
       } catch (err) {
         replyError(req, res, err)
       }

@@ -28,7 +28,7 @@ fi
 registry=${ALIYUN_REGISTRY:-registry.cn-hangzhou.aliyuncs.com}
 namespace=${NAMESPACE:-yby6}
 name=${IMAGE_NAME:-mahjong}
-tag=${tag:-${IMAGE_TAG:-1.9.4}}
+tag=${tag:-${IMAGE_TAG:-2.0.4}}
 platform=${DOCKER_PLATFORM:-linux/amd64}
 [[ "$registry" =~ ^[a-zA-Z0-9.-]+(:[0-9]+)?$ && "$namespace" =~ ^[a-z0-9][a-z0-9._-]*$ && "$name" =~ ^[a-z0-9][a-z0-9._-]*$ ]] || fail '仓库格式无效，域名不要带 https:// 或路径'
 [[ "$tag" =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$ ]] || fail '版本号格式错误'
@@ -37,6 +37,12 @@ image="$registry/$namespace/$name:$tag"
 printf '发布目标  %s  (%s)\n' "$image" "$platform"
 if "$archive"; then
   file="mahjong-${platform#linux/}.tar.gz"
+  checklist=mahjong-images.sha256
+  saved="mahjong-$tag-${platform#linux/}.tar.gz"
+  if [[ -f release/$saved && release/$saved -nt release/$file ]]; then
+    file=$saved
+    checklist=$saved.sha256
+  fi
   printf '使用已有镜像 release/%s，未包含打包后的源码修改。\n' "$file"
 else
   printf '使用 Dockerfile 的 game 阶段重新构建。\n'
@@ -59,9 +65,12 @@ if "$archive"; then
     crane=.tmp/image-build/crane.exe
   fi
   command -v "$crane" >/dev/null || fail '请安装 crane，或不传 --archive 使用 Docker 构建'
-  [[ -f release/$file && -f release/mahjong-images.sha256 ]] || fail '找不到离线镜像或校验文件'
-  (cd release && awk -v f="$file" '$2 == f {print}' mahjong-images.sha256 | sha256sum -c -)
+  [[ -f release/$file && -f release/$checklist ]] || fail '找不到离线镜像或校验文件'
+  (cd release && awk -v f="$file" '$2 == f {print}' "$checklist" | sha256sum -c -)
   gzip -dc -- "release/$file" > "$temp/game.tar"
+  # pack.py writes one RepoTag. Avoid retagging an earlier release by mistake.
+  tar -xOf "$temp/game.tar" manifest.json | grep -Fq '"RepoTags":["mahjong:'"$tag"'"]' ||
+    fail '镜像内的版本与推送标签不符，请重新打包'
   "$crane" validate --tarball "$temp/game.tar"
   login=("$crane" auth login)
 else

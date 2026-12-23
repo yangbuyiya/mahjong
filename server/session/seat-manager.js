@@ -25,15 +25,15 @@ export class SeatManager {
     grantHandoff(this.occupied(uid),key)
   }
 
-  attach(ws,user,token,name) {
+  attach(ws,user,token,name,lobbyOnly=false) {
     const uid = user?.uid
     const hash = typeof token === 'string' && /^[0-9a-f]{64}$/.test(token) ? digest(token) : null
     let player = this.sessions.get(hash)
-    if (player && player.uid !== uid) player = undefined
+    if (player && (player.uid !== uid || (lobbyOnly && player.room))) player = undefined
     const owner = this.occupied(uid)
     // A fresh login replaces the old credential even if this client also
     // supplied a copy of it. Only an ordinary same-tab refresh reuses it.
-    const handoff = consumeHandoff(owner,ws.accountKey)
+    const handoff = !lobbyOnly && consumeHandoff(owner,ws.accountKey)
     if (handoff) {
       player = owner
       this.sessions.delete(player.tokenHash)

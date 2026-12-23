@@ -5,6 +5,7 @@ import { Rooms } from '../server/rooms.js'
 import { openDatabase } from '../server/persistence/database.js'
 import { createRoomStore } from '../server/persistence/room-store.js'
 import { createHistory } from '../server/account/history.js'
+import { dayOf, metricsStore } from '../server/admin/metrics-store.js'
 
 // Real room commands and SQL transactions with a deterministic clock. The
 // separate crash test covers actual TCP, processes and WAL restart.
@@ -80,7 +81,9 @@ test('重启后三分钟仍可认回原座，临时代打不撤销，不改变�
 })
 
 test('全员未归时电脑完成本局，正常记分并删除房间，旧凭据只回大厅',t=>{
-  const {restart,join,a,store,history}=fixture(t)
+  const {restart,join,a,store,history,db}=fixture(t)
+  const metrics=metricsStore(db,Date.now())
+  store.onSettlement=metrics.settlement
   const restored=restart()
   t.mock.timers.tick(700)
   assert.equal(store.load()[0].game.phase,'win')
@@ -91,9 +94,13 @@ test('全员未归时电脑完成本局，正常记分并删除房间，旧凭�
   assert.deepEqual(store.load(),[])
   assert.equal(history.list(1).stats.score,12)
   assert.equal(history.list(2).stats.score,-4)
+  const day=dayOf(Date.now())
+  assert.equal(metrics.state().totalGames,1)
+  assert.equal(metrics.games(day,day)[0].duration_ms,2700)
   restart()
   assert.equal(join(1,a.token).state().screen,'lobby')
   assert.equal(history.list(1).stats.count,1)
+  assert.equal(metrics.state().totalGames,1)
 })
 
 test('胡牌展示和局间各重启一次，保留约局和准备状态，不重放结算，原桌继续',t=>{

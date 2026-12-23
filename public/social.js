@@ -76,6 +76,7 @@ export function createSocial(send) {
   }
   return {
     reset,
+    clearInbox,
     identify(id) {
       reset()
       uid=id
@@ -129,7 +130,7 @@ export function createSocial(send) {
           decorate()
           break
         case 'invitations':
-          if (screen==='lobby') deliver(message)
+          if (screen==='lobby') return deliver(message)
           break
         case 'friendResult':
           if (!panel?.result(message) && message.action!=='find' && message.message) toast(message.message)

@@ -5,8 +5,13 @@ export const active = room => !!room.game && room.game.phase !== 'over'
 // Sockets and timers are process-local. A restored step receives a new action
 // id, while the stable handId is retained for accounting across restarts.
 export function restoreTables(service) {
+  service.recovering=true
   const saved = service.store?.load() ?? []
+  const restricted = service.serviceMode && service.serviceMode.publicState().phase!=='open'
   for (const room of saved) {
+    // Never revive a stale waiting seat from a release that predates the
+    // maintenance lock. Keep inconsistent storage visible to the clear check.
+    if (restricted && !active(room)) continue
     if (active(room)) {
       room.id = randomBytes(12).toString('hex')
       room.recoveredHand = room.handId
@@ -19,8 +24,13 @@ export function restoreTables(service) {
       else service.expireLater(player)
     }
     service.rooms.set(room.code,room)
+  }
+  service.moderation?.reconcile()
+  for (const room of service.rooms.values()) {
+    service.onAdminRefresh?.(room)
     service.schedule(room)
   }
+  service.recovering=false
 }
 
 // Missing seats are temporary drivers, never invited filler bots. At the end

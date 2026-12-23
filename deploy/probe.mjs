@@ -1,4 +1,4 @@
-// Usage: node deploy/probe.mjs https://mj.example.com
+// Usage: node deploy/probe.mjs https://mj.example.com [--gateway] [--voice] [--admin]
 import { lookup } from 'node:dns'
 import http from 'node:http'
 import https from 'node:https'
@@ -11,7 +11,9 @@ if (!['http:', 'https:'].includes(site.protocol) || site.username || site.passwo
 const secure = site.protocol === 'https:'
 const client = secure ? https : http
 // In Compose, route directly to Caddy but retain the public Host, TLS SNI and certificate checks.
-const route = process.argv[3] === '--gateway'
+const options = process.argv.slice(3)
+if (options.some(value => !['--gateway', '--voice', '--admin'].includes(value))) throw new Error('仅支持 --gateway、--voice 和 --admin')
+const route = options.includes('--gateway')
   ? { lookup: (_name, options, callback) => lookup('gateway', options, callback) }
   : {}
 
@@ -45,13 +47,13 @@ function checkLobby() {
       reject(new Error('收到大厅状态前连接已断开'))
     })
     ws.on('open', () => ws.send(JSON.stringify({ type: 'hello', name: '巡检' })))
-    let welcome = false
+    let welcome
     ws.on('message', data => {
       try {
         const msg = JSON.parse(data)
-        if (msg.type === 'welcome') welcome = true
+        if (msg.type === 'welcome') welcome = msg
         if (msg.type === 'state' && msg.screen === 'lobby' && welcome) {
-          resolve()
+          resolve({voice:welcome.voiceChat,phase:welcome.site?.mode?.phase})
           ws.close()
         }
       } catch (err) {
@@ -62,11 +64,43 @@ function checkLobby() {
   })
 }
 
+// Never join a real table. A rejected placeholder ticket proves that the second
+// WebSocket reaches the correct endpoint, not that the media path is healthy.
+function checkVoice() {
+  return new Promise((resolve, reject) => {
+    const ws = new WebSocket(`${secure ? 'wss' : 'ws'}://${site.host}/ws/voice`, {
+      ...route, origin: site.origin, handshakeTimeout: 5000
+    })
+    const timer = setTimeout(() => {
+      reject(new Error('语音握手超时'))
+      ws.terminate()
+    }, 8000)
+    ws.on('error', reject)
+    ws.once('open', () => ws.send(JSON.stringify({ type: 'join', ticket: 'invalid' })))
+    ws.once('close', (code, reason) => {
+      clearTimeout(timer)
+      if (code === 4403 && reason.toString() === 'join denied') resolve()
+      else reject(new Error('语音入口未按预期拒绝无效票据，关闭码 ' + code))
+    })
+  })
+}
+
 try {
   await checkPage('/healthz', 'application/json')
   await checkPage('/', 'text/html')
-  await checkLobby()
-  console.log(`${site.origin} 健康检查、首页及 ${secure ? 'WSS' : 'WS'} 大厅通信通过`)
+  const {voice,phase} = await checkLobby()
+  const maintaining=phase==='maintenance'
+  console.log(`${site.origin} 健康检查、首页及 ${secure ? 'WSS' : 'WS'} ${maintaining?'维护通道':'大厅'}通信通过`)
+  if (options.includes('--admin')) {
+    await checkPage('/admin/', 'text/html')
+    await checkPage('/api/admin/status', 'application/json')
+    console.log('管理页面和公开状态接口可达。此项不读取凭据，不验证管理员权限。')
+  }
+  if (options.includes('--voice')) {
+    if (!voice && !maintaining) throw new Error('未启用语音，请检查 voice.env 和访问域名')
+    await checkVoice()
+    console.log(maintaining?'维护期间语音入口已拒绝无效票据。':`语音信令入口通过，策略 ${voice.policy}，${voice.turn ? '已配置' : '未配置'}中转。实际音频还需双端验证。`)
+  }
 } catch (err) {
   console.error('巡检失败，' + err.message)
   process.exitCode = 1

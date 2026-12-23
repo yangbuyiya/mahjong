@@ -58,6 +58,17 @@ export class Friends {
     this.sync([p.uid])
   }
 
+  invalidate(uid) {
+    const ids = [uid], rooms = []
+    for (const entry of this.invites.records.values()) {
+      if (entry.reason || (entry.sender.uid!==uid && entry.target!==uid)) continue
+      this.invites.finish(entry,'邀请已失效')
+      ids.push(entry.target,entry.sender.uid)
+      rooms.push(entry.room)
+    }
+    this.sync(ids,rooms)
+  }
+
   // Keep social delivery failures independent of the saved turn and timer.
   sync(accounts, tables=[], notify=[]) {
     if (this.rooms.failed) return
@@ -115,7 +126,7 @@ export class Friends {
       const friends = profile.friends.map(({uid:target,name})=>{
         const status = this.presence.status(target)
         if (status==='在线' && !preferences.has(target)) preferences.set(target,this.store.enabled(target))
-        const available = status==='在线' && preferences.get(target) &&
+        const available = status==='在线' && this.rooms.canStart() && preferences.get(target) &&
           !this.invites.cooling(uid,target,p.room)
         return {uid:target,name,status,available}
       })

@@ -41,7 +41,10 @@ export class Invitations {
   }
 
   send(sender,target) {
+    if (!this.presence.rooms.canStart()) throw new FriendError('准备维护中，暂不能邀请好友')
     const {room,uid} = sender
+    const policy = this.presence.rooms.moderation
+    if (policy?.restricted(uid) || policy?.restricted(target)) throw new FriendError('对方暂时无法接受邀请')
     if (!room || room.mode !== 'private' || room.game || room.players.length >= 4 ||
         !room.players.includes(sender)) throw new FriendError('请在有空座的好友房邀请')
     if (!this.store.areFriends(uid,target) || this.presence.current(target) !== '在线' ||
@@ -78,6 +81,8 @@ export class Invitations {
   invalid(entry) {
     const {room,sender,target} = entry
     if (entry.reason) return entry.reason
+    const policy = this.presence.rooms.moderation
+    if (policy?.restricted(sender.uid) || policy?.restricted(target)) return expired
     if (Date.now() >= entry.expiresAt) return '邀请已过期'
     if (sender.room !== room || !room.players.includes(sender)) return expired
     if (room.game || room.players.length >= 4) return full
@@ -90,6 +95,7 @@ export class Invitations {
 
   // Check the exact deadline even if a delayed timer has not run yet.
   take(uid,id,accept) {
+    if (accept && !this.presence.rooms.canStart()) throw new FriendError('准备维护中，暂不能接受邀请')
     const entry = this.records.get(id)
     if (!entry || entry.target !== uid) throw new FriendError(expired)
     const invalid = this.invalid(entry)

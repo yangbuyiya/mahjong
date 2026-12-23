@@ -81,7 +81,7 @@ h1 span{position:absolute;right:-1%;top:29%;font:700 .34em/1.03 KaiTi,var(--seri
 .solo svg:last-child{width:1em}
 #notice,#lost{position:fixed;z-index:20;top:10dvh;left:50%;transform:translate(-50%);border-radius:12px;color:white;background:#112e29ed;padding:.82em 1.5em;text-align:center;font-size:15px;max-width:92vw;width:max-content;box-shadow:0 4px 20px #0003}
 #lost{background:#984520;top:2vh}
-#notice{opacity:0;pointer-events:none;transition:opacity .2s}
+#notice{opacity:0;pointer-events:none;transition:opacity .2s;overflow-wrap:anywhere}
 #notice.show{opacity:1}
 dialog,.panel{border:1px solid #bf8e49;border-radius:24px;background:linear-gradient(145deg,#fffdf1,#fff1d5);color:var(--ink);padding:36px;box-shadow:0 20px 70px #15241640,inset 0 0 0 5px #fff9df,inset 0 0 0 6px #dbbd83;width:min(90vw,430px);max-height:90dvh;overflow:auto;text-align:center;animation:arrive .2s ease}
 dialog::backdrop{background:#09282074;backdrop-filter:blur(5px)}

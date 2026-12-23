@@ -1,7 +1,7 @@
 import { $, esc, icon, play, dialog, toast, audioButton, lazyPanel } from './ui.js'
 import { updateTable, clearTable, tableClick, tick, suspendTable } from './table.js'
 import { variants, choose, selector, variant, regionalRules, onlineRules } from './themes.js'
-import { toggleMusic, resumeMusic } from './music.js'
+import { toggleMusic, resumeMusic, setVoiceDucking, pauseMusic } from './music.js'
 import { hearTable, preloadCalls, resetVoice, toggleVoice } from './voice.js'
 import { soundSettings } from './sound-settings.js'
 import { syncSkin } from './skin.js'
@@ -9,6 +9,7 @@ import { interact, hearInteraction, clearInteractions } from './interactions.js'
 import { agreement, canConfigure, configureSeries, inviteBox, loadQr, loadReport } from './series/room.js'
 import { releaseSeat, resumeNotice } from './handoff.js'
 import { createSocial } from './social.js'
+import { createSite, showFinalScore } from './site.js'
 
 document.querySelectorAll('[data-icon]').forEach(el => el.outerHTML = icon(el.dataset.icon))
 audioButton()
@@ -22,11 +23,84 @@ $('#name').textContent = nick
 let state, socket, lan, retry=500, ready=false, queueStart=0, ping, first=true
 const loadAccount = lazyPanel('/account/panel')
 const social = createSocial(send)
+const site = createSite(()=>send('siteSync'),modeChanged)
+const newTable = new Set(['create','practice','match','join','again','rematch','waitFriends',
+  'fillBots','configureSeries','seriesOptions','roomVariants','pickVariant','revariant','qr','copy'])
+let finalScore
+const loadVoicePanel = lazyPanel('/voice-chat/panel')
+let voiceChat, voiceConfig, voiceLoading, voiceAttempt=0
+// Keep optional WebRTC code off the lobby path, including on a guest-only site.
+function syncVoiceChat() {
+  if (!ready || !voiceConfig || state.mode!=='private' || !state.voiceRoom) {
+    voiceChat?.destroy()
+    voiceChat = null
+    $('#voice-reload')?.remove()
+    return
+  }
+  if (voiceChat) return voiceChat.sync(state,voiceConfig)
+  if (voiceLoading || $('#voice-reload')) return
+  voiceLoading = true
+  const suffix=voiceAttempt ? '?retry='+voiceAttempt : ''
+  Promise.all([loadVoicePanel(),import('/voice-chat/client.js'+suffix),import('/voice-chat/audio.js'+suffix)]).then(([ui,client,audio])=>{
+    if (!ready || !voiceConfig || !state?.voiceRoom) return
+    voiceChat = client.createVoiceChat(ui.createPanel,audio.createAudio,send,setVoiceDucking)
+    voiceChat.sync(state,voiceConfig)
+  }).catch(()=>{
+    voiceAttempt++
+    if (!ready || !voiceConfig || !state?.voiceRoom) return
+    const retry = document.createElement('button')
+    retry.className = 'ivory'
+    retry.id = 'voice-reload'
+    retry.textContent = '重试加载通话'
+    retry.style.cssText = 'position:fixed;left:8px;top:15%;z-index:12;font-size:12px;padding:5px'
+    retry.onclick = () => { retry.remove(); syncVoiceChat() }
+    document.body.append(retry)
+  }).finally(()=>{ voiceLoading=false })
+}
 let user = null, enabled = false, reconnect
 const invitation = new URLSearchParams(location.search).get('room')
 if (invitation !== null) history.replaceState(null,'','/')
 
+function modeChanged(phase,previous) {
+  const preparing=phase==='preparing'
+  for (const button of document.querySelectorAll('#lobby .choices button')) {
+    button.disabled=preparing
+    button.title=preparing?'准备维护，暂时不能开局或邀约':''
+  }
+  if (phase==='open') {
+    if (previous==='preparing') toast('已取消维护准备，可以重新约局',4000)
+    return
+  }
+  first=false
+  social.clearInbox()
+  if (preparing) {
+    if ($('#modal[open] form:is([data-action=join],[data-action=fillBots],[data-action=configureSeries])') ||
+        $('#modal[open] [data-do=pickVariant]')) $('#modal').close()
+    return
+  }
+  sessionStorage.removeItem('session')
+  voiceConfig=finalScore=state=user=lan=null
+  enabled=false
+  syncVoiceChat()
+  social.reset()
+  clearTimeout(clock)
+  clearInteractions()
+  resetVoice()
+  pauseMusic()
+  clearTable()
+  $('#modal').close()
+  $('#modal').replaceChildren()
+  $('#skin-detail').close()
+  $('#waiting').replaceChildren()
+  $('#notice').classList.remove('show')
+  $('#name').textContent=$('#notice').textContent=''
+  $('[data-do=account] span').textContent='账号'
+  document.body.dataset.screen='maintenance'
+}
 function send(type, fields={}) {
+  if (site.phase==='maintenance' && !['ping','siteSync'].includes(type)) return
+  if (site.phase==='preparing' && (newTable.has(type) ||
+      type==='friend' && ['invite','accept'].includes(fields.action))) return toast('准备维护，暂时不能开局或邀约')
   if (!ready || socket.readyState !== WebSocket.OPEN) return toast('正在连接牌桌，请稍候')
   socket.send(JSON.stringify({type,...fields}))
   if (type === 'practice') preloadCalls()
@@ -34,7 +108,9 @@ function send(type, fields={}) {
 // A game token belongs to the current identity only. Reconnect with the new
 // HttpOnly cookie, never with an account number supplied by the client.
 function accountChanged() {
+  if (site.phase==='maintenance') return
   social.reset()
+  voiceChat?.disconnect(true)
   sessionStorage.removeItem('session')
   $('#modal').close()
   $('#modal').replaceChildren()
@@ -47,6 +123,7 @@ function accountChanged() {
 }
 function connect() {
   clearTimeout(reconnect)
+  site.disconnect()
   let initialSnapshot=true, notice
   const ws = socket = new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/ws')
   socket.onopen = () => {
@@ -58,8 +135,27 @@ function connect() {
   socket.onmessage = event => {
     if (ws!==socket) return
     const message = JSON.parse(event.data)
+    if (message.type==='siteUpdate') {
+      const restricted=site.phase==='maintenance'
+      site.receive(message.site)
+      if (restricted && site.phase!=='maintenance') {
+        // This connection has no valid game subscription. A fresh hello
+        // resolves the current cookie once, never replaying old commands.
+        ready=false
+        ws.close()
+        connect()
+      }
+      return
+    }
+    if (site.phase==='maintenance' && message.type!=='welcome') return
     switch (message.type) {
       case 'welcome':
+        retry=500
+        ready=true
+        $('#lost').hidden=true
+        site.welcome(message.site)
+        if (site.phase==='maintenance') break
+        voiceConfig = message.voiceChat
         notice = resumeNotice(message)
         if (user?.uid !== message.user?.uid) {
           $('#modal').close()
@@ -69,13 +165,10 @@ function connect() {
         user = message.user ?? null
         social.identify(user?.uid)
         $('[data-do=account] span').textContent = user?'我的':'账号'
-        retry=500
-        ready=true
         lan=message.lanUrl
-        sessionStorage.setItem('session',message.token)
+        if (message.token) sessionStorage.setItem('session',message.token)
         $('#net').textContent = '已连接'
         $('#net').classList.add('online')
-        $('#lost').hidden=true
         ping=performance.now()
         send('ping')
         break
@@ -83,13 +176,52 @@ function connect() {
         $('#net').textContent='已连接 · '+Math.max(1,Math.round(performance.now()-ping))+' ms'
         $('#net').title=$('#net').textContent
         break
+      case 'playerNotice':
+        if (['active','disconnected'].includes(message.status)) {
+          first=false
+          sessionStorage.removeItem('session')
+          voiceChat?.disconnect(true)
+          social.reset()
+          user=null
+          $('#modal').close()
+          $('#modal').replaceChildren()
+          $('#skin-detail').close()
+          render({screen:'lobby',name:localStorage.getItem('name') || nick})
+        }
+        toast(message.message,5500)
+        break
+      case 'roomNotice':
+      case 'roomDissolved':
+        if (state?.code!==message.code || state?.round!==message.round) break
+        if (message.type==='roomDissolved') {
+          voiceChat?.disconnect(true)
+          $('#modal').close()
+          $('#modal').replaceChildren()
+          toast('房间已由管理员解散，已结算的成绩保留',5000)
+        } else toast('房间通知 · '+message.text,6500)
+        break
+      case 'siteNotice':
+        toast(message.message,5500)
+        break
       case 'state':
+        if (message.maintenanceEnd) {
+          finalScore=message
+          voiceChat?.destroy()
+          voiceChat=null
+          break
+        }
         render(message,initialSnapshot)
         if (initialSnapshot && notice && ['game','room'].includes(message.screen)) toast(notice)
         initialSnapshot=false
         hearTable(message)
-        if(first && invitation && state.screen==='lobby') join(invitation)
+        if (finalScore && state.screen==='lobby') showFinalScore(finalScore)
+        else if (first && invitation && state.screen==='lobby' && site.phase==='open') join(invitation)
+        finalScore=null
         first=false
+        site.screen(state.game?.phase==='over'?'results':state.screen)
+        break
+      case 'voiceTicket':
+        voiceChat?.ticket(message)
         break
       case 'interact':
         hearInteraction(message,state)
@@ -98,20 +230,30 @@ function connect() {
         if($('#modal').open && $('#modal .warning')) $('#modal .warning').textContent=message.message
         else { $('#modal').close(); toast(message.message) }
         break
-      default: social.receive(message)
+      default:
+        if (message.type==='invitations') {
+          if (site.phase==='open') site.defer(()=>social.receive(message))
+        } else social.receive(message)
     }
   }
   socket.onclose = e => {
     if (ws!==socket) return
+    voiceChat?.disconnect([4001,4002,4003].includes(e.code))
     social.reset()
     resetVoice()
     suspendTable()
     clearInteractions()
     ready=false
+    site.disconnect()
     $('#net').textContent='连接断开'
     $('#net').removeAttribute('title')
     $('#net').classList.remove('online')
     $('#lost').hidden=false
+    if (site.phase==='maintenance') {
+      reconnect=setTimeout(connect,retry)
+      retry=Math.min(30000,retry*2)
+      return
+    }
     if (e.code===4001) {
       sessionStorage.removeItem('session')
       $('#lost').innerHTML='该座位已在另一页面打开 <button onclick="location.reload()">重新进入大厅</button>'
@@ -123,6 +265,7 @@ function connect() {
       return connect()
     }
     if (e.code===4003) {
+      first=false
       $('#modal').close()
       $('#modal').replaceChildren()
       user = null
@@ -220,6 +363,7 @@ function render(s,initialSnapshot) {
   if (!game&&!lobby) waiting(s)
   if (game) updateTable(s,initialSnapshot)
   state=s
+  syncVoiceChat()
   social.screen(s)
   updateClock()
 }
@@ -236,20 +380,23 @@ const rules=`<article>
 </article>`
 document.addEventListener('click', async e=>{
   const button=e.target.closest('button')
-  if(!button || button.disabled) return
+  if(!button || button.disabled || button.closest('#voice-chat,#site-banners,#site-table,#site-read') || site.phase==='maintenance') return
   const action=button.dataset.do
+  if (site.phase==='preparing' && (newTable.has(action) || button.matches('.invite-seat'))) return toast('准备维护，暂时不能开局或邀约')
   if (state?.game?.phase==='win' && !['exit','leave','close','voice','music','sound','full','trustee'].includes(action)) return
   if(action!=='sound') play()
   switch(action) {
-    case 'friends': return social.open()
+    case 'friends': return site.defer(()=>social.open())
     case 'account': case 'history': {
       if (!ready) return toast('正在连接，请稍候')
       const active = socket
       try {
-        const panel = await loadAccount()
-        if (active!==socket || !ready || state?.screen!=='lobby' || $('#modal').open) return
-        const show = action==='account' ? panel.showAccount : panel.showHistory
-        show({user,enabled,onChange:accountChanged})
+        await site.defer(async()=>{
+          const panel = await loadAccount()
+          if (active!==socket || !ready || state?.screen!=='lobby' || $('#modal').open) return
+          const show = action==='account' ? panel.showAccount : panel.showHistory
+          show({user,enabled,onChange:accountChanged})
+        })
       } catch { toast('账号面板加载失败，请重试') }
       break
     }
@@ -295,7 +442,7 @@ document.addEventListener('click', async e=>{
       const room = state
       try {
         const { showQr } = await loadQr()
-        if (state.screen==='room' && state.code===room.code && state.round===room.round && !$('#modal').open) {
+        if (site.phase==='open' && state?.screen==='room' && state.code===room.code && state.round===room.round && !$('#modal').open) {
           const invite = $('.invite').value
           showQr(invite,room.code)
         }
@@ -306,7 +453,7 @@ document.addEventListener('click', async e=>{
       const id = state.id
       try {
         const { showReport } = await loadReport()
-        if (state.id===id && state.game?.phase==='over' && state.series && !$('#modal').open) showReport(state)
+        if (state?.id===id && state.game?.phase==='over' && state.series && !$('#modal').open) showReport(state)
       } catch { toast('战报暂时无法打开，请重试') }
       break
     }
@@ -336,7 +483,9 @@ document.addEventListener('click', async e=>{
       break
     case 'create': case 'match': case 'practice': send(action,{variant});break
     case 'cancel': send(action);break
-    case 'leave': send('leave',{code:state.code,round:state.round,screen:state.screen});break
+    case 'leave':
+      voiceChat?.leave()
+      send('leave',{code:state.code,round:state.round,screen:state.screen});break
     case 'trustee': case 'takeover':
       send('trustee',{code:state.code,round:state.round,enabled:action==='trustee' && !state.players[state.seat].trustee})
       break

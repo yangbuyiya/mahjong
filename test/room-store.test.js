@@ -6,6 +6,7 @@ import { monitorEventLoopDelay } from 'node:perf_hooks'
 import { test } from 'node:test'
 import { setImmediate } from 'node:timers/promises'
 import { captureSeats, createHistory } from '../server/account/history.js'
+import { metricsStore } from '../server/admin/metrics-store.js'
 import { act, autoAction, createGame, view } from '../server/game.js'
 import { openDatabase } from '../server/persistence/database.js'
 import { createRoomStore } from '../server/persistence/room-store.js'
@@ -105,6 +106,8 @@ test('终局事务失败保留旧局，重试与重启不重复计分或战绩�
   db.exec('CREATE TABLE accounts(uid INTEGER PRIMARY KEY); INSERT INTO accounts VALUES(8),(9)')
   const history = createHistory(db)
   const store = createRoomStore(db,history)
+  const metrics = metricsStore(db,100)
+  store.onSettlement = metrics.settlement
   const room = table()
   room.players[0].uid=8
   room.players[1].uid=9
@@ -120,18 +123,23 @@ test('终局事务失败保留旧局，重试与重启不重复计分或战绩�
   assert.throws(()=>store.save(room,2000),/full/)
   assert.equal(store.load()[0].game.phase,'exchange')
   assert.equal(history.list(8).stats.count,0)
+  assert.equal(metrics.state().totalGames,0)
   assert.equal(db.prepare('SELECT count(*) AS n FROM game_settlements').get().n,0)
   db.exec('DROP TRIGGER full')
   store.save(room,3000)
   const again = reopen()
   const records = createHistory(again)
   const restarted = createRoomStore(again,records)
+  const restoredMetrics = metricsStore(again,4000)
+  restarted.onSettlement = restoredMetrics.settlement
   const [back]=restarted.load()
   back.series.settle(back.round,back.game)
   const report=back.series.view(back.players,true)
   assert.equal(report.history.length,1)
   assert.deepEqual(report.members.map(m=>m.total),[2,-2,0,0])
   restarted.save(back,5000,true)
+  assert.equal(restoredMetrics.state().totalGames,1)
+  assert.equal(restoredMetrics.games(0,0)[0].duration_samples,0)
   assert.deepEqual(restarted.load(),[])
   for (const uid of [8,9]) {
     const result=records.list(uid)
@@ -141,6 +149,31 @@ test('终局事务失败保留旧局，重试与重启不重复计分或战绩�
   for (const name of ['game_rooms','game_seats','game_snapshots','game_series']) {
     assert.equal(again.prepare('SELECT count(*) AS n FROM '+name).get().n,0)
   }
+})
+
+test('开局时长从快照累计，停机和结算后等待均不计入，旧快照不推算',t=>{
+  const db=storage(t)()
+  const store=createRoomStore(db)
+  const room=table()
+  room.playedMs=0
+  room.playingSince=1000
+  store.save(room,1500)
+  store.save(room,1800)
+  const [restored]=store.load(100000)
+  assert.equal(restored.playedMs,800)
+  restored.game.phase='over'
+  store.save(restored,100900)
+  store.save(restored,108000)
+  const [finished]=store.load(200000)
+  assert.equal(finished.playedMs,1700)
+  assert.equal(finished.playingSince,undefined)
+  store.remove(room.code)
+  store.save(table(),3000)
+  const [old]=store.load(5000)
+  assert.equal(old.playedMs,undefined)
+  old.game.phase='over'
+  store.save(old,8000)
+  assert.equal(store.load(9000)[0].playedMs,undefined)
 })
 
 test('原房后继房主、等朋友和下一组约定保留，换人后不继承原成员累计',t=>{

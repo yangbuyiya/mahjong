@@ -1,6 +1,6 @@
 {
   "name": "sichuan-mahjong",
-  "version": "1.9.4",
+  "version": "2.0.4",
   "private": true,
   "type": "module",
   "engines": {
@@ -9,8 +9,11 @@
   "scripts": {
     "start": "node server/index.js",
     "test": "node --test",
+    "build:admin": "npm --prefix admin-web run build",
+    "test:admin": "node scripts/admin-check.js",
     "test:browser": "node scripts/browser-check.js",
     "test:voice": "node scripts/voice-check.js",
+    "test:voice-chat": "node scripts/voice-controls-check.js && node scripts/voice-relay-check.js && node scripts/voice-chat-check.js",
     "test:interaction": "node scripts/interaction-check.js",
     "test:round": "node scripts/round-check.js",
     "test:bots": "node scripts/bot-check.js",

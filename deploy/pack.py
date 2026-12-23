@@ -34,21 +34,21 @@ def file_hash(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def base_file(kind, expected, offline):
+def base_file(kind, expected, offline, repository="library/node"):
     """按内容摘要缓存基础镜像。读取缓存和下载时都要核对摘要。"""
     path = CACHE / expected.removeprefix("sha256:")
     if path.is_file() and file_hash(path) == path.name:
         return path.read_bytes()
     if offline:
         raise ValueError(f"基础镜像缓存缺失或校验失败 {path.name}，请联网去掉 --offline 重试")
-    print("下载 Node.js 基础镜像", path.name[:12], flush=True)
-    url = f"/v2/library/node/{kind}/{expected}"
+    print("下载镜像", repository, path.name[:12], flush=True)
+    url = f"/v2/{repository}/{kind}/{expected}"
     headers = {"Accept": f"{OCI}index.v1+json, {OCI}manifest.v1+json, application/octet-stream"}
     for registry in ("registry-1.docker.io", "mirror.gcr.io"):
         try:
             req = Request("https://" + registry + url, headers=headers)
             if registry == "registry-1.docker.io":
-                auth = "https://auth.docker.io/token?service=registry.docker.io&scope=repository:library/node:pull"
+                auth = f"https://auth.docker.io/token?service=registry.docker.io&scope=repository:{repository}:pull"
                 with urlopen(auth, timeout=20) as response:
                     token = json.load(response)["token"]
                 req.add_unredirected_header("Authorization", "Bearer " + token)
@@ -93,7 +93,31 @@ def add(archive, name, data, uid=0):
     archive.addfile(info, io.BytesIO(data))
 
 
+def build_admin(stage, offline):
+    """在临时目录独立构建，绝不复用旧 dist 或打包构建机的 node_modules。"""
+    source = ROOT / "admin-web"
+    work = stage / "admin-web"
+    work.mkdir()
+    for name in ("package.json", "package-lock.json", "index.html", "tsconfig.json", "vite.config.ts"):
+        shutil.copyfile(source / name, work / name)
+    shutil.copytree(source / "src", work / "src")
+    npm = npm_command()
+    options = ["--ignore-scripts", "--no-audit", "--no-fund", "--include=dev", "--replace-registry-host=never",
+               "--offline" if offline else "--prefer-offline"]
+    try:
+        subprocess.run(npm + ["ci", *options], cwd=work, check=True)
+        subprocess.run(npm + ["run", "build"], cwd=work, check=True)
+    except subprocess.CalledProcessError as error:
+        hint = "，请联网去掉 --offline 预热依赖缓存" if offline else ""
+        raise ValueError("管理后台构建失败" + hint) from error
+    output = work / "dist"
+    if not (output / "index.html").is_file() or not any((output / "assets").glob("*.js")):
+        raise ValueError("管理后台构建产物不完整")
+    return output
+
+
 def game_layer(stage, offline):
+    admin = build_admin(stage, offline)
     for name in ("package.json", "package-lock.json"):
         shutil.copyfile(ROOT / name, stage / name)
     options = ["ci", "--omit=dev", "--ignore-scripts", "--no-audit", "--no-fund",
@@ -110,14 +134,23 @@ def game_layer(stage, offline):
         account.mode = 0o700
         account.uid = account.gid = 1000
         archive.addfile(account)
+        for file in sorted(admin.rglob("*")):
+            if file.is_dir():
+                continue
+            if file.is_symlink() or file.suffix not in {".html", ".js", ".css", ".svg", ".webp", ".woff2", ".png"}:
+                raise ValueError(f"后台构建产物包含非发布文件 {file.name}")
+            add(archive, "app/public/admin/" + file.relative_to(admin).as_posix(), file.read_bytes(), uid=1000)
         for root, name in sources:
             src = root / name
             files = sorted(src.rglob("*")) if src.is_dir() else [src]
             for path in files:
+                if path.is_relative_to(ROOT / "public/admin"):
+                    continue
                 if path.is_symlink() or path.suffix.lower() in {".node", ".exe", ".dll", ".so", ".dylib"}:
                     raise ValueError(f"离线打包不支持链接或原生依赖 {path}")
                 if (path.is_dir() or path.name.startswith((".env", ".local-config", "smtp-address.json")) or
-                        path.name.lower().endswith(".env") or ".sqlite" in path.name.lower()):
+                        path.name.lower().endswith(".env") or path.name.lower() == "turnserver.conf" or
+                        ".sqlite" in path.name.lower()):
                     continue
                 add(archive, "app/" + path.relative_to(root).as_posix(), path.read_bytes(), uid=1000)
     return buf.getvalue()
@@ -141,8 +174,14 @@ def build_image(dest, arch, tag, app, offline):
     cfg["history"].append({"created": stamp, "created_by": "COPY game and production dependencies /app/"})
     cfg["rootfs"]["diff_ids"].append(digest(app))
 
-    def encode(obj):
-        return json.dumps(obj, separators=(",", ":")).encode()
+    write_image(dest, arch, f"mahjong:{tag}", manifest, encode(cfg), offline, "library/node", app)
+
+
+def encode(obj):
+    return json.dumps(obj, separators=(",", ":")).encode()
+
+
+def write_image(dest, arch, ref, manifest, config_bytes, offline, repository, app=None):
 
     def blob_path(desc):
         return "blobs/sha256/" + desc["digest"].removeprefix("sha256:")
@@ -156,17 +195,17 @@ def build_image(dest, arch, tag, app, offline):
 
         layers = []
         for layer in manifest["layers"]:
-            raw = gzip.decompress(base_file("blobs", layer["digest"], offline))
+            raw = gzip.decompress(base_file("blobs", layer["digest"], offline, repository))
             layers.append(blob("layer.v1.tar", raw))
             del raw
-        layers.append(blob("layer.v1.tar", app))
-        if [item["digest"] for item in layers] != cfg["rootfs"]["diff_ids"]:
+        if app is not None:
+            layers.append(blob("layer.v1.tar", app))
+        if [item["digest"] for item in layers] != json.loads(config_bytes)["rootfs"]["diff_ids"]:
             raise ValueError("镜像层摘要与配置不符")
-        config = blob("config.v1+json", encode(cfg))
+        config = blob("config.v1+json", config_bytes)
         image = blob("manifest.v1+json", encode({
             "schemaVersion": 2, "mediaType": OCI + "manifest.v1+json", "config": config, "layers": layers
         }))
-        ref = f"mahjong:{tag}"
         image["annotations"] = {"io.containerd.image.name": "docker.io/library/" + ref,
                                 "org.opencontainers.image.ref.name": ref}
         image["platform"] = {"os": "linux", "architecture": arch}
@@ -190,17 +229,22 @@ def make_package(stage, tag, arch, app, offline):
     with gzip.open(image, "rb") as src:
         if hashlib.file_digest(src, "sha256").hexdigest() != file_hash(tar):
             raise ValueError("镜像压缩校验失败")
+    package = stage / f"mahjong-{tag}-{arch}.run"
+    return image, package, write_installer(image, package, tag, arch)
+
+
+def write_installer(image, package, tag, arch):
+    """允许仅更新安装脚本，保留已发布版本的原始镜像。"""
     sha = file_hash(image)
     header = (DEPLOY / "install.sh.in").read_text(encoding="utf-8")
     run = (DEPLOY / "run.sh").read_text(encoding="utf-8")
     header = (header.replace("@ARCH@", arch).replace("@TAG@", tag)
               .replace("@SIZE@", str(image.stat().st_size)).replace("@SHA256@", sha)
               .replace("@RUN_SCRIPT@", run.rstrip()))
-    package = stage / f"mahjong-{tag}-{arch}.run"
     with package.open("wb") as dst, image.open("rb") as src:
         dst.write((header.rstrip() + "\n").encode())
         shutil.copyfileobj(src, dst, 1024 * 1024)
-    return image, package, sha
+    return sha
 
 
 def publish(src):
@@ -256,6 +300,9 @@ def main():
         tmp.write_text(text, encoding="utf-8", newline="\n")
         publish(tmp)
         for _, package, _ in results:
+            checksum = stage / (package.name + ".sha256")
+            checksum.write_text(f"{file_hash(OUT / package.name)}  {package.name}\n", encoding="ascii", newline="\n")
+            publish(checksum)
             print("上传文件", OUT / package.name)
             print("服务器执行  bash", package.name)
 

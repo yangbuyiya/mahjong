@@ -2,6 +2,111 @@
 
 Windows 上使用 Node.js 26.13.0、Chrome 和独立 WebSocket 会话验证。可由项目根目录执行 `npm test` 及 `npm run test:browser -- --screenshots` 复测。脚本用临时端口，浏览器验收需要 Chrome。
 
+## 2.0.3 管理后台三期
+
+2026-12-23 在 Windows、Node.js 26.13.0、Chrome 和 Edge 上验证。使用本机临时 SQLite、虚拟账号和模拟邮件传输，未读取生产配置或连接线上服务。见[升级与回退](deployment-2.0.3.md)、[数据库管理](admin-database.md)、[邮件管理](admin-mail.md)和 [OpenSpec 任务](../openspec/changes/add-admin-database-and-mail/tasks.md)。
+
+| 检查 | 本机结果 |
+| --- | --- |
+| `npm test` | 310 项通过，失败 0，跳过 0。覆盖 10 个接口的角色权限、撤权、请求去重、审计失败与恢复、异常备份、受控时钟调度、过期清理、邮件限频和脱敏 |
+| `npm run build:admin`、`npm run test:admin -- --screenshots`、`npm run test:admin -- --edge` | 类型检查、生产构建和两种浏览器通过。在两名测试玩家同桌通话时检查数据库、创建快照并独立打开核对在局数据。确认保存计划、普通与无缓存巡检、取消和确认自定义单个收件人、模拟实收登记、角色和会话过期 |
+| 模拟接口与窄屏 | 1366 与 360 像素视口核对文件缺失、任务翻页、计划冲突、撤权、切换身份、隐藏暂停、迟到响应、检查限频与收件地址清理。见[后台使用说明](admin-ui.md) |
+| 既有功能 | `npm run test:account`、`test:friends`、`test:handoff`、`test:series`、`test:voice`、`test:voice-chat` 以及 `node scripts/loading-check.js` 通过 |
+| 本机 HTTPS | Nginx 1.30.9 和临时证书下验证 WSS、资源隔离、Cookie、请求防伪与后台独立退出。游戏会话访问数据库和邮件接口均返回 401，超级管理员可查 |
+| 并发演练 | 4,000 账号、20,000 局、80,000 条个人战绩。两轮在线备份和校验分别耗时 841、1,516 毫秒，牌桌偏差 P95 分别为 8、9 毫秒。未发现重复结算、漏计或额外断线。详见[负载记录和适用范围](admin-load-check.md) |
+| 安装包 | `deploy\pack.cmd` 和 `deploy\pack.cmd --offline` 均通过。两份 Linux amd64 安装包的应用、静态资源、巡检工具和依赖逐文件一致。SHA-256 和 `--check` 通过，含维护工作线程和离线恢复工具，无环境配置、数据库、备份或邮件记录 |
+| 镜像对应的 Node.js 版本 | 从镜像配置核对版本后，在 Windows 用 Node.js 24.24.0 重跑两种目录的升级和恢复流程。数据库、邮件、权限和邮件传输共 31 项专项测试全部通过 |
+| OpenSpec | `openspec validate --all --strict --no-interactive` 通过 19 项 |
+
+**安装脚本与挂载**　Git Bash 执行 `bash scripts/test-offline.sh release/mahjong-2.0.3-amd64.run`，单包 28 项通过。追加第二个参数 `release/mahjong-2.0.2-amd64.run`，命名卷和同目录 `data/` 各完成升级、回退和再升级。6 次安装调用均使用模拟 Docker，未访问真实卷。
+
+**实际应用层**　从两份安装包提取应用，执行 `node scripts/admin-upgrade-check.js <2.0.2的app目录> <2.0.3的app目录>`。两套临时目录均通过首次升级、重启、受控回退和再次升级。原账号、好友、快照、管理员、封禁、审计、计划与已发布文件均保留。回退期新增战绩可查，邮件统计标明采集缺口。临时阻断备份目录后，概览与数据库页的告警关联同一失败任务，模拟邮箱收到一次提醒。重启未重发，后续成功解除告警，失败历史保留。
+
+**隔离恢复**　同一脚本在两套目录中分别恢复在线单文件、排除 `./backups` 的停服目录包、保留旧备份的完整迁移包。每次写入全新目标，拒绝覆盖，复核原文件不变、完整性、外键、角色、战绩和快照。新副本停用计划，旧会话和未完成任务已处理。另以临时 WAL 样本检查未合并提交。SQLite 只读检查对人为绕过的业务约束有局限，切换前仍须按[隔离恢复步骤](restore-2.0.3.md)核对业务数据。
+
+**脱敏截图**　[数据库管理](screenshots/admin-database.png) · [邮件管理](screenshots/admin-mail.png) · [360 像素数据库页](screenshots/admin-database-mobile.png) · [360 像素邮件页](screenshots/admin-mail-mobile.png)。截图中的计划由测试员手动开启，实收登记为模拟反馈。
+
+**待实机验收**　任务 7.6 保持未勾选。需在获授权的 HTTPS 环境用真实 Docker、电脑、实体手机和测试邮箱核对三种角色、Linux 文件权限、在局备份、定时触发、隔离恢复、失败双重提醒、两种巡检、本人及自定义邮箱实际收件、注册及找回验证码。本机未向任何真实收件人发信。
+
+## 2.0.2 管理后台二期
+
+2026-12-23 在 Windows、Node.js 26.13.0、Chrome 和 Edge 上使用本机测试账号、临时 SQLite、模拟邮箱和浏览器模拟麦克风验证。未连接生产库。见[使用说明](admin-ui.md)、[升级与回退](deployment-2.0.2.md)和 [OpenSpec 清单](../openspec/changes/add-admin-game-operations/tasks.md)。
+
+| 检查 | 结果 |
+| --- | --- |
+| `npm test` | 279 项通过，失败 0，跳过 0。覆盖三个角色、重复请求、撤权、失败回滚、多端强退、多人延后封禁、八局约局第三局结算、重启恢复和解散。纯游客局仅计概览，混合桌按已结算局归并 |
+| `npm run build:admin`、`npm run test:admin -- --screenshots`、`npm run test:admin -- --edge --screenshots` | 类型检查、生产构建、桌面与 360 像素视口通过。两个游戏端同时在桌，验证通话、接管、备注、改名、封禁与取消、纯文本通知、解散、解封和下载。预置一局已结算混合桌，解散后只导出该局，保留原开局昵称 |
+| 前端模拟接口 | 1366 与 360 像素下验证同名、返回保留筛选、409 重新核对、503 重试、隐藏暂停、只读与撤权、补录和导出日期边界 |
+| 既有功能 | `npm run test:account`、`test:friends`、`test:handoff`、`test:series`、`test:voice`、`test:voice-chat` 和 `node scripts/loading-check.js` 全部通过 |
+| 本机 HTTPS | Nginx 1.30.9、回环地址与临时证书下验证 WSS 大厅、资源隔离、后台 Cookie 和防伪令牌。三个新列表均拒绝游戏会话，管理员独立登录后可查 |
+| 战绩负载 | 8 万条个人战绩归并为 2 万局，补录约 4.4 秒，导出 5,000 局约 536 毫秒。中断后可继续。详见[测量、查询计划与牌桌计时](admin-history-check.md) |
+| 打包和安装检查 | `deploy\pack.cmd` 与 `deploy\pack.cmd --offline` 均生成 Linux amd64 安装包。校验 SHA-256 和 `--check`，两次构建的服务端、游戏端和后台静态文件一致。单包检查 28 项通过，含配置、资源、损坏包、挂载保护及失败回退，应用层无配置密钥、数据库和 CSV |
+| OpenSpec | `openspec validate --all --strict --no-interactive` 通过 18 项 |
+
+**升级演练**　Git Bash 下运行 `bash scripts/test-offline.sh release/mahjong-2.0.2-amd64.run`。再追加第二个参数 `release/mahjong-2.0.1-amd64.run`，分别对命名卷和同目录 `data/` 检查升级、回退、再升级，6 次安装调用均保留原挂载。Docker 命令和挂载信息由脚本模拟。
+
+从两份安装包提取实际应用层，执行 `node scripts/admin-upgrade-check.js <旧版app目录> <新版app目录>`。两套临时目录均通过 2.0.1 初始化、2.0.2 升级与重启、仅本地访问的回退、再次升级。检查数据库完整性、好友、在局快照、授权、审计、封禁和统计起点。旧版可登录已封禁的测试账号，故回退时必须隔离玩家访问。再升级后旧凭据失效，限制重新生效，回退期新增战绩已补录。
+
+**脱敏截图**　[玩家与待生效封禁](screenshots/admin-players.png) · [房间详情](screenshots/admin-rooms.png) · [四家结算](screenshots/admin-games.png) · [360 像素封禁状态](screenshots/admin-ban-mobile.png)
+
+**未覆盖**　本机无 Docker 引擎，未实测 Linux 容器挂载。未部署到目标服务器。任务 7.4 保留未完成，需在获授权的 HTTPS 环境用电脑、实体手机和测试账号核对三角色、在局封禁跨重启、通知和解散，并逐局对照混合桌、纯游客桌的积分、日志、概览及导出。
+
+## 2.0.1 管理后台一期
+
+2026-12-23 在 Windows、Node.js 26.13.0、Chrome 和 Edge 上使用临时 SQLite、模拟收件箱和测试账号。见[内部操作](admin-ui.md)、[部署与回退](deployment-2.0.1.md)和 [OpenSpec 清单](../openspec/changes/add-admin-console/tasks.md)。
+
+| 本机检查 | 结果 |
+| --- | --- |
+| `npm test` | 246 项通过，失败 0，跳过 0。包含并发首次确认、密码重置、最后一名超级管理员保护、审计写入失败回滚、跨日在线、结算去重和历史缺口 |
+| `npm run test:admin` 和 `npm run test:admin -- --edge` | 桌面和 360 像素竖屏通过。覆盖仅游客提示、向导取消及过期、刷新与隐藏、7/30 天趋势、重试、授权冲突、撤权、日志翻页、迟到响应和切换账号 |
+| 独立浏览器上下文 | 两人加入好友房，用模拟麦克风加入通话。后台操作前后均看到 2 个在线账号、2 条语音连接和 1 个活跃房间。两端 WebRTC 音频收包数继续增长，手牌、座位和倒计时不变，新的游戏登录能接管 |
+| 游戏回归 | `npm run test:account`、`test:friends`、`test:handoff`、`test:voice`、`test:voice-chat` 及 `node scripts/loading-check.js` 通过。游戏未请求后台资源 |
+| HTTPS 代理 | 本机 Nginx 1.30.9 回环地址与临时证书，原代理配置只改上游端口。游戏、管理页面和 API、WSS 大厅、语音信令入口、Cookie 隔离、退出和静态压缩缓存通过 |
+| 安装包 | `deploy\pack.cmd` 及 `deploy\pack.cmd --offline` 均完成类型检查和构建。两包的 1,633 个应用文件逐一相同，`--check` 和 SHA-256 校验通过。空缓存离线构建按预期停止并提示预热依赖 |
+| 安装与回退 | `scripts/test-offline.sh` 28 项、`scripts/test-migrate-data.sh` 5 项通过。用模拟 Docker 检查两种挂载分别执行新版、兼容旧版、再执行新版的命令和路径。另用 `scripts/admin-upgrade-check.js` 加载新旧安装包的应用层，分别对两个临时库升级、重启、回退和再升级，保留账号、好友、战绩、牌桌快照、授权、审计及统计起点 |
+| 规格 | `openspec validate --all --strict --no-interactive` 通过 17 项 |
+
+**本地截图**　[桌面概览](screenshots/admin-overview.png) · [手机视口](screenshots/admin-mobile.png) · [授权名单](screenshots/admin-members.png)。使用当日新建的测试库，此前日期没有记录。
+
+**尚未覆盖**　本地没有 Docker 引擎，未验证真实容器、Linux 挂载和目标服务器。OpenSpec 7.3 保留未完成，需在获授权的 HTTPS 测试环境用电脑和实体手机核对首次取码、三种角色、真实通话、重启及至少一局结算。
+
+## 2.0.0 好友房实时语音
+
+**本机功能、回归和离线包检查通过。公网跨网长局和真实设备音频仍待验收。** 语音默认关闭。见[玩家指南](getting-started.md#好友房实时语音)、[部署与排障](deployment-voice.md)和 [OpenSpec 清单](../openspec/changes/add-friend-room-voice-chat/tasks.md)。
+
+### 本机复测
+
+- `npm test` 通过 220 项，零失败、零跳过。[服务测试](../test/voice-service.test.js)、[网络测试](../test/voice-network.test.js)和[对端测试](../test/voice-peer.test.js)覆盖同桌鉴权、会话过期、换端、三种玩法、旧消息、限流、乱序候选和两端先后换发中转凭据。
+- `npm run test:voice-chat -- --screenshots` 依次运行[控件检查](../scripts/voice-controls-check.js)、[中转失败检查](../scripts/voice-relay-check.js)和[四端通话检查](../scripts/voice-chat-check.js)。Chrome 159.0.8154.113 通过全套。另用 `node scripts/voice-chat-check.js --edge` 在 Edge 159.0.4402.72 通过四端检查。
+- 旧报牌 `npm run test:voice` 仍可独立运行。该命令及 `test:interaction`、`test:handoff`、`test:friends`、`test:round`、`test:bots`、`test:series`、`test:browser`、`test:account`、`test:guidance` 均通过。`node scripts/audio-settings-check.js` 与 `node scripts/loading-check.js` 通过，含大厅不请求实时语音模块的检查。
+
+### 按规格核对
+
+| 规格 | 验证方法与结果 |
+| --- | --- |
+| [同桌通话](../openspec/changes/add-friend-room-voice-chat/specs/friend-room-voice/spec.md) · 6 条需求、12 个场景 | 两账号、两游客从候场、邀请入座到结算、续局、散桌。浏览器使用虚拟麦克风的测试脉冲区分四端，逐端检测实际播放混音，每端只听到另外三人。断开一对后其余五对继续。屏蔽续期回包后检查旧音轨按 10 秒授权期限停止。同页恢复只听，模拟手机登录接管后旧端停发，新端须主动加入。核对手牌、时限、累计分与战绩去重。 |
+| [通话控制](../openspec/changes/add-friend-room-voice-chat/specs/voice-chat-controls/spec.md) · 6 条需求、12 个场景 | 检查只听免授权、主动开麦、迟到授权、拒绝后重试、播放拦截、按压取消及设备中断。同名换座仍定向静音，补位新人不继承。检查音乐衰减、报牌、恢复前台不开麦。经典和新春均检查 WebGL 与 Canvas，覆盖 1280×720、844×390、568×320、320×568、390×844。可查看[四人通话](screenshots/voice-chat-table.png)和[横屏结算](screenshots/voice-chat-mobile.png)。来电和真实手机操作仍需补测。 |
+| [部署与隐私](../openspec/changes/add-friend-room-voice-chat/specs/voice-chat-deployment/spec.md) · 5 条需求、10 个场景 | 检查无配置、无账号、旧页面与新旧服务兼容、直连告知与取消、短期凭据、强制中转和故障。核对邀请、日志、战报、存档与在线备份未混入通话内容、原始协商信息或凭据。代理、离线升级及中转实测范围见下文。跨运营商自动中转和真实长局仍需补测。 |
+
+### 部署与故障演练
+
+- **升级回退**　在隔离目录用同一份临时 SQLite 库，从 1.9.4 升到 2.0.0 开启四端语音，再关闭语音并回退 1.9.4。两位账号玩家、两位游客、好友关系、首局两条个人战绩、第二局手牌与积分一致，各阶段 `quick_check` 和 `foreign_key_check` 通过。
+- **站点代理**　本机临时 HTTPS 站点分别用 Nginx 1.31.11 和 Caddy 2.11.9。语音关闭、启用、再次关闭时，首页、`/healthz`、`/ws` 均正常。启用后 `/ws/voice` 对无效票据返回 4403。该检查只确认控制连接。
+- **媒体中转**　在隔离的 Linux 虚拟机中运行离线镜像里的 Coturn 4.19.2。匿名分配返回 401，超额返回 486，监听 3478，中转端口在 49160–49259 内。虚拟机内 UDP 双端中转 40 发 40 收。最初的受限 NAT 没有返回 UDP 响应，改用仅绑定本机的隔离网卡后复测通过。
+- **双向收音与中断**　两端 Chrome 分别用纯 TCP 和纯 UDP 接入同一 TURN 服务。两种测试都确认双向收音，初次连接及两轮加速换发凭据后，双方选中路径均为 `relay/relay`，各保留一条原连接。停掉中转后收音中断，14 秒内未出现直连候选，游戏连接正常。加速换发通过调整测试端点的签发时间触发，未实际等待十分钟。
+- **离线交付**　`bash scripts/test-offline.sh release/mahjong-2.0.0-amd64.run` 通过 20 项检查，含默认关闭、配置查找、坏包拒绝、启动失败回退、Compose 和私密文件排除。核对游戏包及两种架构的中转包 SHA-256，校验镜像和应用层文件。Docker 命令使用模拟程序，未在真实 Docker 主机或生产卷部署。
+
+### CentOS 上的 Coturn 启动检查
+
+服务器回传的检查结果显示，游戏仍在运行 1.9.4，语音预检识别到原卷。Coturn 容器曾反复重启，日志为 `exec /usr/bin/turnserver: operation not permitted`。在同一台 CentOS 主机、Docker 26.1.3、同一 4.19.2 镜像下，隔离网络且不挂载配置，使用原权限运行 `turnserver --version` 的退出码为 1。仅增加 `--cap-add NET_BIND_SERVICE` 后输出 `4.19.2`，退出码为 0。
+
+[启动脚本](../deploy/run-turn.sh)已修正。执行 `bash scripts/test-turn.sh` 校验两种架构的镜像文件能力、镜像 ID 和实际传给模拟 Docker 的参数。主机已有对应镜像时可用 `bash scripts/test-turn.sh --docker` 额外执行隔离版本检查。版本检查只验证程序可执行，后续还需核对端口监听及异地收音。详见[中转启动排障](deployment-voice.md)。
+
+### 待补的现场验收
+
+1. **任务 6.3**　在真实 HTTPS 测试站点用 Wi-Fi 与移动网络分别验证直连、自动中转和强制中转，连续通话跨过 10 分钟凭据期限，再中断、恢复中转。记录选中路径类型、双向收音、恢复秒数和带宽，不保存原始地址和凭据。
+2. **任务 6.4**　记录桌面 Chrome、Edge、Android Chrome、iOS Safari 和微信内置浏览器的设备与版本。四人实测扬声器回声、蓝牙切换、来电、横竖屏、锁屏恢复和出牌操作，分别标注可通话、仅只听或只能打牌。上述自动化未使用真实麦克风和扬声器。
+
 ## 1.9.4 好友与在线邀请
 
 - `npm test` 通过 199 项。新增的三组好友测试共 38 项，涵盖 SQLite 事务回滚、同名和换座、双向申请、越权、登录撤销、跨端同步、断线保座、重启和写盘失败。用可控时钟验证发出后 29,999 毫秒仍可加入，30,000 毫秒起拒绝。
