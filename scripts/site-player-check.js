@@ -257,6 +257,15 @@ async function maintenance() {
   assert.ok(await guest.p.isHidden('dialog[open]'))
   assert.ok(await guest.p.isVisible('[data-do=account]:has-text("账号")'))
   await guest.p.close()
+  const retry=await mock({state:mode('maintenance')})
+  retry.refuse=true
+  retry.push([],mode())
+  await visible(retry.p,'#maintenance h2:text("正在进入大厅")')
+  await visible(retry.p,'#maintenance small:text("正在重连")')
+  retry.refuse=false
+  await visible(retry.p,'#net.online')
+  await hidden(retry.p,'#maintenance')
+  await retry.p.close()
   console.log('✓ 邀请与账号面板清理、正式维护隔离、北京时间、超期、断网退避与恢复、有效账号和游客均只重连一次')
 }
 

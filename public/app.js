@@ -249,7 +249,7 @@ function connect() {
     $('#net').removeAttribute('title')
     $('#net').classList.remove('online')
     $('#lost').hidden=false
-    if (site.phase==='maintenance') {
+    if (site.phase==='maintenance' || document.body.dataset.screen==='maintenance') {
       reconnect=setTimeout(connect,retry)
       retry=Math.min(30000,retry*2)
       return

@@ -87,7 +87,9 @@ export function createAdmin({accounts, db, origin, now = Date.now, metrics, room
   try {
     if (db) generation = initialize(db, !!accounts)
     if (serviceMode) services.serviceMode=serviceMode
-    if (generation && factories.announcements && accounts) {
+    // A previously configured site still owes guests its published schedule
+    // if the operator temporarily disables account login.
+    if (generation && factories.announcements) {
       try { services.announcements=factories.announcements({db,now,changed}) }
       catch { console.error('全服公告初始化失败') }
     }

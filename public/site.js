@@ -58,7 +58,7 @@ export function createSite(sync, modeChanged) {
   function read(item) {
     if (reader.open || !connected || screen!=='lobby' || (item && !active(item))) return false
     reading=item
-    $('#site-read small').textContent=item?label(item):'准备维护'
+    $('#site-read small').textContent=item?(mode.phase==='preparing'?'准备维护 · 暂停开局 / ':'')+label(item):'准备维护'
     $('#site-headline').textContent=item?item.title:'暂时不能开局或邀约'
     $('#site-read article').textContent=item?item.body:mode.message+'\n\n'+expected()
     reader.showModal()
@@ -135,10 +135,17 @@ export function createSite(sync, modeChanged) {
     const lobby=screen==='lobby' && !closed
     const table=screen==='game' && !closed
     if (reader.open && (!lobby || (reading?!items.some(i=>key(i)===key(reading)):!preparing))) reader.close()
-    $('#maintenance').hidden=!closed
+    // Do not uncover the game between the reopen broadcast and the first
+    // authenticated state. The replacement socket may itself need to retry.
+    const returning=!closed && document.body.dataset.screen==='maintenance'
+    $('#maintenance').hidden=!closed && !returning
+    $('#maintenance h2').textContent=returning?'正在进入大厅':'游戏维护中'
+    $('#maintenance strong').hidden=returning
     if (closed) {
       $('#maintenance p').textContent=mode.message
       $('#maintenance strong').textContent=expected()
+    } else if (returning) {
+      $('#maintenance p').textContent='服务已恢复，正在重新连接。'
     }
     prepare.hidden=!preparing
     if (preparing) {
@@ -175,7 +182,7 @@ export function createSite(sync, modeChanged) {
     refresh()
   })
   function receive(site) {
-    if (!site || site.seq<seq || (site.seq===seq && !batch)) return
+    if (!connected || !site || site.seq<seq || (site.seq===seq && !batch)) return
     const {parts=1,part=0}=site
     if (site.seq>seq) {
       seq=site.seq

@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
+import { request } from 'node:http'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -59,14 +60,14 @@ async function service(t, timings, options={}) {
     return { ws, send, next, state, token: welcome.token,welcome }
   }
   const group = n => Promise.all(Array.from({ length: n }, (_, i) => connect('牌友' + i)))
-  return { connect, group, url, origin }
+  return { connect, group, url, origin, server }
 }
 
 test('四期全链路：首连、公告、等待清理与维护前备份，受限连接只读直到手动恢复',async t=>{
   const dir=await mkdtemp(join(tmpdir(),'mj-site-test-'))
   const dbPath=join(dir,'mahjong.sqlite')
   let code,deliveries=0
-  const {origin,connect}=await service(t,{},{
+  const {origin,connect,server}=await service(t,{},{
     accounts:{dbPath,async sendCode(msg){code=msg.code;deliveries++}}
   })
   // Worker threads can still be releasing their WAL handles on Windows.
@@ -139,6 +140,13 @@ test('四期全链路：首连、公告、等待清理与维护前备份，受�
   await d.next('error')
   await transition('prepare',prompt)
   await until(s=>s.clear&&!s.blocker)
+  // Keep the last byte of a valid login off the wire until after a full
+  // maintenance cycle. The old request must not issue a new session on reopen.
+  const started=once(server,'request')
+  const delayed=request(origin+'/api/account/login',{method:'POST',headers})
+  const answer=once(delayed,'response')
+  delayed.write(JSON.stringify(user).slice(0,-1))
+  await started
   await transition('confirm')
   const complete=await until(s=>s.phase==='maintenance')
   assert.equal(complete.attempt.verified,true)
@@ -161,10 +169,19 @@ test('四期全链路：首连、公告、等待清理与维护前备份，受�
   assert.equal((await fetch(origin+'/healthz')).status,200)
   assert.equal((await call('admin/me')).user.role,'super')
   await transition('reopen')
+  delayed.end('}')
+  const [late]=await answer
+  late.resume()
+  assert.equal(late.statusCode,503)
+  assert.equal(late.headers['set-cookie'],undefined)
   await freshGuest.next('siteUpdate',s=>s.site.mode.phase==='open')
   const reopened=await connect('重新约局')
   assert.equal(reopened.welcome.site.mode.phase,'open')
   assert.equal((await reopened.state('lobby')).count,0)
+  const damaged=new DatabaseSync(dbPath)
+  try { damaged.exec('DELETE FROM admin_service_mode') } finally { damaged.close() }
+  assert.equal((await fetch(origin+'/healthz')).status,503)
+  await call('account/me',undefined,503)
 })
 
 test('健康检查、静态资源白名单及跨站 WebSocket 拒绝', async t => {
