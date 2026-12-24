@@ -53,7 +53,10 @@ body[data-screen=lobby] .lobby-personal{
 .face{display:grid;place-items:center;border-radius:50%;width:3.15em;aspect-ratio:1;border:2px solid #e2bd79;background-color:#f3e6ca}
 .game-logo{background:url(art/logo.webp) center/contain no-repeat;border:0;border-radius:0}
 .profile .game-logo{transform:scale(1.22);transform-origin:80% center;filter:drop-shadow(0 2px 2px #5f31062e)}
-.round{width:2.35em;height:2.35em;font-size:clamp(18px,1.44vw,26px);border-radius:50%;background:linear-gradient(#fffdf3,#ffefca);color:#234c3d;border:1px solid #eac68a;box-shadow:inset 0 0 0 2px #fff9eb,0 2px 0 #ad814e,0 3px 12px #34290e30}
+.round{width:2.35em;height:2.35em;font-size:clamp(18px,1.44vw,26px);border-radius:50%;background:linear-gradient(#fffdf3,#ffefca);color:#234c3d;border:1px solid #eac68a;box-shadow:inset 0 0 0 2px #fff9eb,0 2px 0 #ad814e,0 3px 12px #34290e30;position:relative}
+/* Invisible hit-area padding so the round header tools meet the 44px touch minimum.
+   Chromium hit-testing needs >=6px of overhang for the padding to register reliably. */
+.round::after{content:'';position:absolute;inset:-6px}
 .round svg{width:1.14em}
 .back,body[data-screen=game] .profile,body[data-screen=queue] .profile,body[data-screen=room] .profile{display:none}
 #lobby{height:100dvh;display:flex;align-items:center}
