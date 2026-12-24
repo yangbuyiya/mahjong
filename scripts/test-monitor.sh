@@ -30,7 +30,19 @@ sys.path.insert(0, "deploy")
 import pack
 d=pack.DEPLOY=Path(sys.argv[1])
 (d/"image").write_bytes(b"tiny")
-pack.write_installer(d/"image",d/"package with spaces"/"test.run","2.0.5","amd64")
+package=d/"package with spaces"
+pack.write_installer(d/"image",package/"test.run","2.0.5","amd64")
+# CentOS 7 Bash 4.2 在 $(cat <<'EOF' ...) 里会合并反斜杠续行。
+# 新版 Bash 的兼容选项不复现该解析差异，在小包上模拟这个读入步骤。
+source=(package/"test.run").read_bytes()
+prefix,body=source.split(b"<<'MAHJONG_MONITOR_EOF'\n",1)
+payload,suffix=body.split(b"\nMAHJONG_MONITOR_EOF\n",1)
+continued=b"\\\n"
+assert continued in payload
+if b"$(" in prefix.splitlines()[-1]:
+    body=payload.replace(continued,b"")+b"\nMAHJONG_MONITOR_EOF\n"+suffix
+(package/"bash42.run").write_bytes(prefix+b"<<'MAHJONG_MONITOR_EOF'\n"+body)
+(package/"changed.run").write_bytes(source.replace(payload,b"!"+payload[1:],1))
 template=d/"monitor-install.sh.in"
 template.write_bytes(template.read_bytes().replace(b"required curl",b"required missing_test_dependency"))
 pack.write_installer(d/"image",d/"package with spaces"/"missing.run","2.0.5","amd64")
@@ -138,6 +150,10 @@ write_counters() {
 }
 sample() { MONITOR_INTERFACE=${NIC-eth0} MONITOR_COTURN=${TURN:-0} bash "$program"; }
 write_counters 100 10 100 10 1000 1000
+bash "$package/bash42.run" --check
+no bash "$package/changed.run" --check
+grep -q '主机采集组件校验失败' "$work/refusal"
+echo '通过：模拟 Bash 4.2 续行解析，完好组件通过，改动一个字节时拒绝'
 bash "$run" --check
 no bash "$run" --install-monitor --check-monitor
 no bash "$run" --check-monitor

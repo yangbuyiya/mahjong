@@ -4,6 +4,8 @@ Windows 上使用 Node.js 26.13.0、Chrome 和独立 WebSocket 会话验证。�
 
 ## 2.0.5 系统监控、语音管理与系统设置
 
+**2026-12-24 · CentOS 7 安装器兼容修复**　服务器 Bash 4.2.46 会把命令替换中带引号的 here-doc 里的三处反斜杠续行合并。首包整文件摘要一致，仍误报采集组件校验失败。将原文移到独立函数后，游戏镜像和采集组件的字节均未变动。服务器反馈兼容包与本地修复包 SHA-256 一致（`6651bbe6616d2644d7c4d7a19d08bfe64075643f03555c173d39c1b3ae970f79`），`--check` 两项均通过。本机 `scripts/test-monitor.sh` 加入续行回归和单字节损坏拒绝检查。本次实机仅验证安装包，尚未验证安装、服务启停或通话。
+
 2026-12-23 在 Windows 本机使用 Node.js 26.13.0、Chrome 159、临时数据库、测试账号和模拟音源验证。参见[操作说明](admin-ui.md#v205-系统监控语音管理与系统设置)、[升级与回退](deployment-2.0.5.md)和 [OpenSpec 清单](../openspec/changes/add-admin-monitoring-voice-and-settings/tasks.md)。
 
 | 范围 | 本机结果 |

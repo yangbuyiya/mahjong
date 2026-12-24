@@ -19,10 +19,13 @@ if [[ ${1:-} != --check ]]; then
 fi
 
 package_dir=$(CDPATH= cd -P -- "$(dirname -- "$0")" && pwd -P)
-monitor_script=$(cat <<'MAHJONG_MONITOR_EOF'
+# CentOS 7 的 Bash 4.2 在命令替换里解析 here-doc 会吞掉反斜杠续行。
+monitor_source() {
+  cat <<'MAHJONG_MONITOR_EOF'
 @MONITOR_INSTALL@
 MAHJONG_MONITOR_EOF
-)
+}
+monitor_script=$(monitor_source)
 [[ $(printf '%s\n' "$monitor_script" | sha256sum | cut -d ' ' -f1) == '@MONITOR_SHA256@' ]] ||
   { echo '主机采集组件校验失败，请重新上传完整的 .run 文件。' >&2; exit 1; }
 echo '主机采集组件校验通过'

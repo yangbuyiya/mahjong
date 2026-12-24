@@ -1,8 +1,10 @@
 # 川湘麻将 v2.0.5 升级
 
-1. 在 Windows 项目根目录执行 `.\deploy\pack.cmd`，把 `release\mahjong-2.0.5-amd64.run` 上传到 `/root/work/myproject/majinag`。保留旧包、原数据挂载、`account.env`、`voice.env` 和 `turnserver.conf`。
-2. 在 v2.0.4 的「全服维护」开始准备，清桌后确认备份。等本次备份校验通过、进入正式维护，保留独立备份。确认没有其他任务在写入。
-3. 在服务器执行校验。需要整机指标时，在更新游戏**之前**执行下面的可选步骤。
+在 Windows 项目根目录执行 `.\deploy\pack.cmd`，把 `release\mahjong-2.0.5-amd64.run` 上传到 `/root/work/myproject/majinag`。保留旧包、原数据挂载、`account.env`、`voice.env` 和 `turnserver.conf`。
+
+**CentOS 7**　首版安装器在 Bash 4.2 上可能误报「主机采集组件校验失败」。已在本机打包模板中修复。若服务器上已经生成并校验了 `mahjong-2.0.5-amd64-bash42.run`，本次所有命令都用这个文件名。以后重新打包仍使用常规文件名。
+
+**先校验**　这一步不会替换容器。校验失败时不要继续安装。
 
 ```bash
 cd /root/work/myproject/majinag &&
@@ -15,6 +17,8 @@ bash mahjong-2.0.5-amd64.run --check
 bash mahjong-2.0.5-amd64.run --install-monitor &&
 bash mahjong-2.0.5-amd64.run --check-monitor
 ```
+
+**进入维护**　在 v2.0.4 的「全服维护」开始准备，清桌后确认备份。等本次备份校验通过、进入正式维护，保留独立备份。确认没有其他任务在写入。
 
 **正式更新游戏**　在同一目录执行。沿用原来的 `data/` 或命名卷，不需要再次迁移。
 
