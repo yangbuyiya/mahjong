@@ -125,3 +125,7 @@ npm start
 - **开发与验证**　[通信协议](https://github.com/yangbuyiya/mahjong/blob/0310e02f4399bb9675c8f89919b83a883ef3badf/docs/protocol.md) · [按需加载](docs/loading-performance.md) · [测试与验收](https://github.com/yangbuyiya/mahjong/blob/0310e02f4399bb9675c8f89919b83a883ef3badf/docs/verification.md) · [路线图](https://github.com/yangbuyiya/mahjong/blob/0310e02f4399bb9675c8f89919b83a883ef3badf/docs/roadmap.md)
 
 项目代码采用 [MIT 许可](LICENSE)。[美术与音乐](docs/art.md)及[第三方音频](public/audio/credits.html)的来源和许可另有说明。
+
+## 社区致谢
+
+我们认同 [LINUX DO](https://linux.do/) 社区开放分享、彼此互助的精神。感谢每一位分享经验、耐心答疑的社区成员。
