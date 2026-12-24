@@ -1,0 +1,114 @@
+/* No player controls before the first authoritative state, or while sealed. */
+body:not([data-screen]) > :is(header,#lobby),
+body[data-screen=maintenance] > :not(.landscape,#maintenance) {display:none!important}
+body[data-service=preparing] :is(.invite-seat,.room-actions [data-do=copy],[data-do=fillBots],
+  [data-do=qr],[data-do=roomVariants],[data-do=seriesOptions],[data-do=again],[data-do=waitFriends],
+  [data-do=rematch],[data-social=accept],[data-social=invite],#results .next-status) {display:none!important}
+
+#site-banners {
+  position:absolute;z-index:4;right:max(3%,env(safe-area-inset-right));top:max(13dvh,86px);
+  width:min(43%,490px);display:grid;gap:8px;
+  font-size:clamp(14px,1.12vw,18px);line-height:1.55
+}
+#site-roll,#site-prepare {
+  display:flex;align-items:center;border:1px solid #c8944f;border-radius:15px;min-width:0;
+  box-shadow:0 4px 15px #52271428,inset 0 0 0 3px #fff7de;
+  background:linear-gradient(135deg,#fffef5f7,#fff1cfee);overflow:hidden
+}
+#site-title {
+  flex:1;min-width:0;justify-content:flex-start;gap:.8em;
+  padding:.62em .9em;text-align:left
+}
+#site-title b {
+  flex:none;display:inline-block;border-radius:.42em;padding:.14em .55em;
+  font-size:.9em;color:#fff5da;background:var(--jade);letter-spacing:.06em
+}
+#site-title span,#site-prepare span {
+  min-width:0;max-width:100%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis
+}
+#site-next {flex:none;padding:.7em .9em .7em .6em;gap:.16em;color:#804d24;min-height:3em}
+#site-next svg {width:1em}
+#site-title:focus-visible,#site-next:focus-visible {outline-offset:-4px}
+#site-prepare {
+  flex-direction:column;align-items:flex-start;gap:.1em;padding:.7em 1em;
+  background:linear-gradient(140deg,#8e3018,#622212);color:#fff5da;
+  box-shadow:0 4px 15px #52271438,inset 0 0 0 3px #f9cf8e33
+}
+#site-prepare strong {color:#ffde94;letter-spacing:.05em}
+#site-prepare span,#site-prepare small {font-weight:500}
+#site-prepare small {font-size:.88em}
+body:has(#invitations:not([hidden])) #site-banners {visibility:hidden}
+#site-read small {font-weight:700;letter-spacing:.16em;color:#96501e}
+#site-read h2 {margin:12px auto;font-size:22px;letter-spacing:.03em;overflow-wrap:anywhere}
+#site-read article {
+  white-space:pre-wrap;overflow-wrap:anywhere;overflow:auto;max-height:40dvh;
+  margin:0 0 20px;padding:14px 4px 0;border-top:1px solid #c7975569
+}
+#site-read .close {width:36px;height:36px;top:10px;right:12px}
+#site-read .jade {min-height:2.65em}
+#site-table {
+  position:fixed;z-index:5;right:max(2.5vw,env(safe-area-inset-right));
+  top:calc(max(2dvh,env(safe-area-inset-top)) + clamp(40px,6dvh,56px) + 8px);
+  color:#fff0c6;font-size:clamp(13px,1.6dvh,16px);text-align:right
+}
+#site-toggle {
+  min-height:2.6em;border:1px solid #dbbe7db5;border-radius:2em;
+  padding:.3em 1em;background:#052d27e6;box-shadow:0 3px 10px #00181233
+}
+#site-toggle::after {content:'';width:.46em;height:.46em;transform:rotate(45deg) translateY(-2px);border:solid currentColor;border-width:0 2px 2px 0}
+#site-toggle[aria-expanded=true]::after {transform:rotate(225deg) translate(-2px,-1px)}
+[data-service=preparing] #site-toggle {background:#7a2814;color:#ffe2a0}
+#site-list {
+  position:absolute;right:0;top:calc(100% + 6px);width:min(38vw,340px);max-height:39dvh;
+  overflow:auto;overscroll-behavior:contain;overflow-wrap:anywhere;
+  background:#fff7e3fa;color:var(--ink);border:1px solid #b88a40;border-radius:14px;
+  padding:1em;box-shadow:0 5px 24px #03201769;text-align:left
+}
+#site-list p {white-space:pre-wrap;margin-top:.2em}
+#site-list p+strong {display:block;border-top:1px solid #98672747;margin-top:.65em;padding-top:.65em}
+#site-score {border-collapse:collapse;margin:1em 0;width:100%;text-align:right;font-variant-numeric:tabular-nums}
+#site-score :is(th,td) {border-bottom:1px solid #a4693138;padding:.6em .3em}
+#site-score th:first-child {text-align:left;overflow-wrap:anywhere}
+#site-score td {min-width:3em;font-size:1.08em;font-weight:700;color:var(--jade)}
+#maintenance {
+  position:relative;min-height:100dvh;display:grid;place-items:center;
+  padding:max(14px,env(safe-area-inset-top)) 0 max(14px,env(safe-area-inset-bottom));
+  background:linear-gradient(125deg,#251f0a21,#042d2454);backdrop-filter:blur(4px)
+}
+#maintenance .panel {max-height:none;padding:clamp(22px,5dvh,42px) clamp(22px,5vw,38px)}
+#maintenance .game-logo {display:block;margin:0 auto .65em;width:clamp(50px,10dvh,92px);aspect-ratio:1}
+#maintenance p {white-space:pre-wrap;overflow-wrap:anywhere;margin:.9em 0}
+#maintenance strong {display:block;color:#914122;border-top:1px solid #ba874b59;padding-top:1em;font-size:.94em}
+#maintenance small {display:flex;justify-content:center;align-items:center;gap:.55em;margin-top:1em}
+#maintenance small::before {content:'';background:#20805b;border-radius:50%;width:.6em;height:.6em}
+#maintenance[data-offline] small::before {background:#b8561a}
+@media(max-aspect-ratio:1.1) {
+  #site-banners {
+    right:50%;transform:translateX(50%);width:min(92vw,460px);top:auto;
+    bottom:calc(5dvh + min(83vw,48dvh) + 14px)
+  }
+  #site-table {top:max(134px,calc(19dvh + 54px));right:max(8px,env(safe-area-inset-right))}
+  #site-list {position:fixed;right:2vw;top:50dvh;width:min(78vw,320px);max-height:16dvh;padding:.7em 1em}
+}
+@media(max-aspect-ratio:.72) {
+  #site-table {top:max(137px,calc(13dvh + 51px))}
+  #site-list {top:45.5dvh;max-height:14dvh}
+}
+@media(max-height:680px) and (orientation:portrait) {
+  #site-prepare {padding:.45em .75em;font-size:13px}
+  #site-banners {bottom:min(calc(100dvh - 245px),calc(5dvh + min(83vw,48dvh) + 14px));gap:5px}
+  #site-banners:has(#site-prepare:not([hidden])) {font-size:12px}
+}
+@media(max-height:560px) and (orientation:landscape) {
+  #site-banners {right:var(--safe-r);top:max(65px,calc(env(safe-area-inset-top) + 52px));width:46%;font-size:13px}
+  #site-table {top:max(46px,calc(env(safe-area-inset-top) + 42px))}
+  #site-toggle {font-size:12px;min-height:2.3em}
+  #site-list {max-height:38dvh}
+  #maintenance .game-logo {display:none}
+  #site-read article {max-height:30dvh}
+  #site-score {margin:.4em 0}
+  #site-score :is(th,td) {padding:.18em .3em}
+}
+@media(prefers-reduced-motion:reduce) {
+  #site-read,#maintenance .panel {animation:none}
+}

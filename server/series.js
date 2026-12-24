@@ -1,5 +1,5 @@
-const lengths = [1, 4, 8, 16]
-const seconds = [10, 15, 20, 30]
+export const lengths = [1, 4, 8, 16]
+export const seconds = [10, 15, 20, 30]
 const defaultSeconds = 20
 const kongTypes = new Set(['gang', 'anGang', 'buGang'])
 
@@ -11,14 +11,17 @@ function member({ memberId: id, name, bot }) {
 // between hands, and two players (or two successive bots) can share a name.
 export class FriendSeries {
   number = 1
-  length = 4
-  seconds = defaultSeconds
   next = null
   #counter = 0
   #members = new Map()
   #history = []
   #recordedRound = 0
   #seats = null
+
+  constructor({rounds=4,turnSeconds=defaultSeconds}={}) {
+    this.length=rounds
+    this.seconds=turnSeconds
+  }
 
   // Opening seats point at the running totals, including a departed player
   // whose hand is now played by a stand-in. Persist the links by member id.

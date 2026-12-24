@@ -10,6 +10,13 @@ services:
     read_only: true
     volumes:
       - game_data:/data
+      # 仅在宿主机 --install-monitor 且 --check-monitor 成功后，取消下面六行注释。
+      # - type: bind
+      #   source: /var/lib/mahjong-monitor
+      #   target: /run/mahjong-monitor
+      #   read_only: true
+      #   bind:
+      #     create_host_path: false
     environment:
       - NODE_ENV=production
       - MAHJONG_DATA_DIR=/data/account
@@ -22,6 +29,12 @@ services:
       - SMTP_FROM
       - SMTP_PASSWORD
       - SMTP_SSL
+      - VOICE_ENABLED
+      - VOICE_ORIGIN
+      - VOICE_POLICY
+      - VOICE_STUN_URLS
+      - VOICE_TURN_URLS
+      - VOICE_TURN_SECRET
     security_opt: ["no-new-privileges:true"]
     cap_drop: [ALL]
     healthcheck:

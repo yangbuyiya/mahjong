@@ -56,6 +56,8 @@ async function open(variant = 'sichuan') {
   assert.deepEqual(files.filter(f => /\.(png|webp)$/.test(f)).sort(), [...regionArt, '/art/logo.webp'].sort())
   assert.ok(await page.isVisible('.profile .game-logo'))
   assert.ok(!files.some(f => f.startsWith('/vendor/')))
+  assert.ok(!files.some(f => f.startsWith('/voice-chat/')), '大厅不预取实时通话模块')
+  assert.ok(!files.some(f => /^\/(api\/)?admin\b/.test(f)), '大厅不应预加载后台或调用管理接口')
   const effects = () => files.filter(f => f.startsWith('/win/effects/') || f==='/meld/lettering.js')
   assert.deepEqual(effects(), [], '大厅提前加载了胡牌特效')
   assert.ok(await page.evaluate(() => document.querySelector('h1 img').naturalWidth > 0))

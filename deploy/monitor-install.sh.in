@@ -1,0 +1,206 @@
+#!/usr/bin/env bash
+# 作为 .run 的独立命令运行。只在卸载前以只读方式核对容器挂载。
+set -euo pipefail
+export LC_ALL=C
+umask 077
+action=$1 package=$2
+name=mahjong-monitor
+unit=/etc/systemd/system/$name
+program=/usr/local/bin/$name
+data=/var/lib/mahjong-monitor
+owner=$data.owner
+config=$package/monitor/monitor.env
+fail() { echo "$*" >&2; exit 1; }
+exists() { [[ -e $1 || -L $1 ]]; }
+root_file() {
+  [[ -f $1 && ! -L $1 && $(stat -c '%u:%a' "$1") =~ ^0:(600|644|755)$ ]]
+}
+required() {
+  local item
+  for item; do command -v "$item" >/dev/null || fail "缺少 $item，请按主机采集说明补装后重试。"; done
+}
+[[ $(id -u) == 0 ]] || fail '管理采集组件需以 root 身份执行。'
+required systemctl flock id getent useradd userdel groupdel awk install stat cmp grep mktemp mv rm chmod cat \
+  mkdir rmdir head cksum df date cut sha256sum
+[[ -d /run/systemd/system ]] || fail '请在使用 systemd 的 Linux 宿主机运行。'
+# 不同部署目录也不能并发接管同一个服务。
+exec 8</var/lib
+flock -n 8 || fail '另一个采集安装操作正在进行。'
+location=$(printf '%s' "$package" | sha256sum | cut -d ' ' -f1)
+installed=0
+identity() {
+  [[ $(id -u "$name") == "$uid" && $(id -G "$name") == "$gid" && $uid != 0 && $gid != 0 &&
+     $(getent group "$name" | cut -d: -f3,4) == "$gid:" &&
+     $(getent passwd "$name" | cut -d: -f6,7) == "$data:/sbin/nologin" ]] ||
+    fail '专用用户或权限异常，拒绝继续。'
+}
+if exists "$owner"; then
+  root_file "$owner" || fail '采集归属标记无效。'
+  read -r magic active uid gid origin manifest < "$owner"
+  [[ $magic == mahjong-monitor-v1 && $origin == "$location" && $active =~ ^(enabled|disabled)$ &&
+     $uid =~ ^[1-9][0-9]*$ && $gid =~ ^[1-9][0-9]*$ ]] || fail '请在安装采集的原目录管理本机组件。'
+  identity
+  [[ -d $data && ! -L $data && $(stat -c '%u:%g:%a' "$data") == "$uid:$gid:755" ]] ||
+    fail '采集目录异常。'
+  for target in "$program" "$unit.service" "$unit.timer"; do
+    root_file "$target" || fail '采集程序或服务文件归属异常。'
+  done
+  [[ $(sha256sum "$program" "$unit.service" "$unit.timer" | sha256sum | cut -d ' ' -f1) == "$manifest" ]] ||
+    fail '采集文件已被修改，拒绝覆盖或删除。'
+  installed=1
+else
+  if [[ $action == --remove-monitor || $action == --disable-monitor ]]; then
+    echo '此安装器未接入主机采集，无需变更。'; exit 0
+  fi
+  [[ $action == --install-monitor ]] || fail '主机采集未接入。'
+  [[ -x /sbin/nologin ]] || fail '缺少 /sbin/nologin。'
+  for target in "$data" "$program" "$unit.service" "$unit.timer"; do
+    if exists "$target"; then fail "已有同名路径 $target，拒绝接管。"; fi
+  done
+  if getent passwd "$name" >/dev/null || getent group "$name" >/dev/null; then
+    fail '已有同名用户或组，拒绝接管。'
+  fi
+  for suffix in timer service; do
+    [[ $(systemctl show -p LoadState "$name.$suffix" || :) == LoadState=not-found ]] ||
+      fail "已有同名 $suffix 或无法确认系统服务状态。"
+  done
+fi
+
+mark() {
+  local temp
+  temp=$(mktemp "$owner.XXXXXXXX")
+  printf 'mahjong-monitor-v1 %s %s %s %s %s\n' "$1" "$uid" "$gid" "$location" "$manifest" > "$temp"
+  chmod 0644 "$temp"
+  mv -fT -- "$temp" "$owner"
+}
+stop_timer() {
+  systemctl stop "$name.timer" "$name.service"
+  systemctl disable "$name.timer"
+  mark disabled
+}
+case $action in
+  --disable-monitor)
+    stop_timer
+    echo '采集已停用，原快照会过期。下次部署游戏将省略监控挂载。'
+    exit 0 ;;
+  --remove-monitor)
+    stop_timer
+    required docker
+    ids=$(docker ps -aq --no-trunc) || fail '无法确认 Docker 挂载，保留组件。'
+    for id in $ids; do
+      used=$(docker inspect -f '{{range .Mounts}}{{if eq .Source "/var/lib/mahjong-monitor"}}used{{end}}{{end}}' "$id") ||
+        fail '无法确认挂载，保留组件。'
+      [[ -z $used ]] || fail '仍有容器挂载采集目录。采集已停用，请先按原流程重新部署游戏解除挂载，再执行卸载。'
+    done
+    shopt -s dotglob nullglob
+    for path in "$data"/*; do
+      [[ -f $path && ! -L $path && $(stat -c %u "$path") == "$uid" &&
+         ( $path == "$data/.baseline" || $path == "$data/snapshot.json" ) ]] ||
+        fail '发现非预期文件，拒绝清理采集目录。'
+    done
+    rm -f -- "$data/.baseline" "$data/snapshot.json"
+    rmdir -- "$data"
+    rm -- "$program" "$unit.service" "$unit.timer"
+    systemctl daemon-reload
+    userdel "$name"
+    if getent group "$name" >/dev/null; then groupdel "$name"; fi
+    rm -- "$owner"
+    echo '已卸载主机采集。保留 monitor/monitor.env 和全部游戏文件。'
+    exit 0 ;;
+esac
+
+if [[ $action == --install-monitor ]] && ! exists "$package/monitor"; then
+  mkdir -m 0700 -- "$package/monitor"
+  printf 'MONITOR_INTERFACE=eth0\nMONITOR_COTURN=0\n' > "$config"
+fi
+[[ -d $package/monitor && ! -L $package/monitor && $(stat -c '%u:%a' "$package/monitor") == 0:700 ]] &&
+  root_file "$config" && [[ $(stat -c %a "$config") == 600 && $(stat -c %s "$config") -le 2048 ]] ||
+  fail '请检查安装包旁的 monitor/monitor.env，使用 root 私有目录 0700 和普通配置文件 0600。'
+# 只把校验过的值写到 unit。systemd 和 shell 均不会执行或加载配置原文。
+while IFS= read -r line || [[ -n $line ]]; do
+  line=${line%$'\r'}
+  case "$line" in
+    ''|'#'*) ;;
+    MONITOR_INTERFACE=*)
+      [[ -z ${nic+x} ]] || fail '重复的网卡配置。'
+      nic=${line#*=}
+      [[ -z $nic || ( $nic =~ ^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,14}$ && ! $nic =~ ^(lo$|docker|veth|br-) &&
+                      ! -e /sys/class/net/$nic/bridge ) ]] || fail '请指定业务网卡，或留空。' ;;
+    MONITOR_COTURN=0|MONITOR_COTURN=1)
+      [[ -z ${turn+x} ]] || fail '重复的中转配置。'
+      turn=${line#*=} ;;
+    *) fail '采集配置项目无效。' ;;
+  esac
+done < "$config"
+[[ -n ${nic+x} && -n ${turn+x} ]] || fail '请配置 MONITOR_INTERFACE 和 MONITOR_COTURN。'
+if [[ $turn == 1 ]]; then required curl; fi
+
+work=$(mktemp -d)
+trap 'rm -f -- "$work/program" "$work/service" "$work/timer"; rmdir -- "$work"' EXIT
+cat > "$work/program" <<'MAHJONG_SAMPLER_EOF'
+@MONITOR_SCRIPT@
+MAHJONG_SAMPLER_EOF
+cat > "$work/service" <<EOF
+[Unit]
+Description=Mahjong host metrics
+
+[Service]
+Type=oneshot
+User=$name
+Group=$name
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+UMask=0077
+Environment=MONITOR_INTERFACE=$nic MONITOR_COTURN=$turn
+ExecStart=/bin/bash $program
+TimeoutStartSec=8s
+TimeoutStopSec=2s
+EOF
+cat > "$work/timer" <<EOF
+[Unit]
+Description=Sample Mahjong host metrics every 10 seconds
+
+[Timer]
+OnActiveSec=1s
+OnUnitActiveSec=10s
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target
+EOF
+
+if [[ $action == --check-monitor ]]; then
+  cmp -s "$program" "$work/program" && cmp -s "$unit.service" "$work/service" && cmp -s "$unit.timer" "$work/timer" ||
+    fail '组件或配置有更新，请执行 --install-monitor 后再检查。'
+  [[ $active == enabled ]] || fail '主机采集已停用。'
+  systemctl is-active --quiet "$name.timer" && systemctl is-enabled --quiet "$name.timer" ||
+    fail '定时器未运行或未设置开机启动。'
+  file=$data/snapshot.json
+  [[ -f $file && ! -L $file && $(stat -c '%u:%a' "$file") == "$uid:644" &&
+      $(stat -c %s "$file") -le 16384 && -s $file ]] || fail '采集尚无有效快照。'
+  age=$(( $(date +%s) - $(stat -c %Y "$file") ))
+  (( age>=0 && age<=30 )) || fail '主机快照过期或时间异常。'
+  echo "采集运行中，网卡 ${nic:-未选择}，中转采集 $turn。最近快照距今 $age 秒。"
+  if grep -Fq '"network":"error"' "$file"; then echo '业务网卡不可用，请核对网卡名。'; fi
+  if grep -Fq '"status":"error"' "$file"; then echo '中转指标暂不可用，请单独检查本机端点。'; fi
+  exit 0
+fi
+if (( installed )); then
+  stop_timer
+else
+  useradd --system --user-group --no-create-home --home-dir "$data" --shell /sbin/nologin "$name"
+  uid=$(id -u "$name"); gid=$(id -g "$name")
+  identity
+  install -d -m 0755 -o "$uid" -g "$gid" "$data"
+fi
+install -m 0755 "$work/program" "$program"
+install -m 0644 "$work/service" "$unit.service"
+install -m 0644 "$work/timer" "$unit.timer"
+manifest=$(sha256sum "$program" "$unit.service" "$unit.timer" | sha256sum | cut -d ' ' -f1)
+mark disabled
+systemctl daemon-reload
+systemctl enable "$name.timer"
+systemctl start "$name.service"
+systemctl start "$name.timer"
+mark enabled
+echo "已安装采集，网卡 ${nic:-未选择}，中转采集 $turn。运行 --check-monitor 后按原方式重新部署游戏以添加只读挂载。"

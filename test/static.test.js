@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { readFile } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
 import { get } from 'node:http'
 import { test } from 'node:test'
 import { gunzipSync } from 'node:zlib'
@@ -47,6 +48,34 @@ test('3D 模块并发请求复用压缩内容，HEAD 长度与 GET 一致，按�
   assert.equal(cached.headers.etag, gzip.headers.etag)
   for (const file of [raw, gzip, cached]) assert.equal(file.headers.vary, 'Accept-Encoding')
   assert.equal((await read(path, 'gzip', { etag: raw.headers.etag })).status, 200)
+})
+
+test('后台仅提供独立构建产物，未构建时游戏仍可用，未知路径不回退到首页', async t => {
+  const read = await serve(t)
+  const home = await read('/')
+  assert.equal(home.status, 200)
+  assert.doesNotMatch(home.body.toString(), /\/(api\/)?admin\//)
+  assert.equal((await read('/admin')).headers.location, '/admin/')
+  for (const path of ['/admin/not-found.js', '/admin/%2e%2e/app.js', '/admin/../package.json',
+    '/admin/src/main.ts', '/admin/anything', '/admin/assets/app.js.map', '/admin-web/package.json']) {
+    assert.equal((await read(path)).status, 404, path)
+  }
+  const page = await read('/admin/?from=test')
+  if (!['../public/admin/index.html','../admin-web/dist/index.html'].some(p=>existsSync(new URL(p,import.meta.url)))) {
+    assert.equal(page.status, 503)
+    return
+  }
+  assert.equal(page.status, 200)
+  assert.equal(page.headers['x-frame-options'], 'DENY')
+  assert.match(page.headers['content-security-policy'], /frame-ancestors 'none'/)
+  const assets = [...page.body.toString().matchAll(/(?:src|href)="(\/admin\/assets\/[^"]+)"/g)]
+  assert.ok(assets.some(([,file]) => file.endsWith('.js')))
+  for (const [,file] of assets) {
+    const asset = await read(file, 'gzip')
+    assert.equal(asset.status, 200, file)
+    const cached = await read(file, 'gzip', {etag:asset.headers.etag})
+    assert.equal(cached.status,304)
+  }
 })
 
 test('静态文本遵循 Accept-Encoding 权重与显式禁用', async t => {

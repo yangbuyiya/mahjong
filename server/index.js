@@ -1,5 +1,5 @@
 import { createServer as httpServer } from 'node:http'
-import { createReadStream } from 'node:fs'
+import { createReadStream, existsSync } from 'node:fs'
 import { readFile, stat } from 'node:fs/promises'
 import { networkInterfaces } from 'node:os'
 import { extname, resolve } from 'node:path'
@@ -14,6 +14,26 @@ import { accountConfig } from './account/mail.js'
 import { openDatabase } from './persistence/database.js'
 import { createRoomStore } from './persistence/room-store.js'
 import { createHistory } from './account/history.js'
+import { voiceConfig, voiceEnvironment } from './voice/config.js'
+import { VoiceService } from './voice/index.js'
+import { createAdmin } from './admin/index.js'
+import { createMetrics } from './admin/metrics.js'
+import { createMonitor } from './admin/monitor.js'
+import { createRuntimeSettings } from './admin/runtime-store.js'
+import { deploymentInfo } from './admin/runtime.js'
+import { createRoomOperations, heartbeatPong, heartbeatPing } from './admin/room-operations.js'
+import { createGames } from './admin/games.js'
+import { createPlayers } from './admin/players.js'
+import { createDatabase } from './admin/database.js'
+import { createMail } from './admin/mail.js'
+import { createAnnouncements } from './admin/announcements.js'
+import { createServiceMode } from './admin/service-mode.js'
+import { siteChannel } from './site.js'
+
+// The image includes only compiled UI files. A local build stays out of public/.
+const adminRoot = existsSync(new URL('../public/admin/index.html', import.meta.url))
+  ? new URL('../public/admin/', import.meta.url)
+  : new URL('../admin-web/dist/', import.meta.url)
 
 const vendor = new Map([
   ['/vendor/three.module.js', 'three/build/three.module.js'],
@@ -80,9 +100,11 @@ function gzipBody(file, tag) {
 function staticFile(url) {
   const path = decodeURIComponent(url.split('?')[0])
   if (path === '/') return new URL('../public/index.html', import.meta.url)
+  if (path === '/admin/') return new URL('index.html', adminRoot)
   if (vendor.has(path)) return new URL('../node_modules/' + vendor.get(path), import.meta.url)
   if (/^\/(?:[\p{L}\d_-][\p{L}\d_.-]*\/)*[\p{L}\d_-][\p{L}\d_.-]*$/u.test(path) &&
       Object.hasOwn(mime, extname(path))) {
+    if (path.startsWith('/admin/')) return new URL(path.slice(7), adminRoot)
     return new URL('../public' + path, import.meta.url)
   }
 }
@@ -98,9 +120,15 @@ async function http(req, res) {
   if (req.url === '/healthz') {
     return res.writeHead(200, { 'Content-Type': 'application/json' }).end('{"ok":true}')
   }
+  if (req.url.split('?')[0] === '/admin') return res.writeHead(308, {Location:'/admin/'}).end()
   try {
     const file = staticFile(req.url)
     if (file) {
+      if (file.href.startsWith(adminRoot.href)) {
+        res.setHeader('X-Frame-Options', 'DENY')
+        res.setHeader('Content-Security-Policy',
+          "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
+      }
       const info = await stat(file)
       if (!info.isFile()) return res.writeHead(404).end()
       const ext = extname(file.pathname)
@@ -130,6 +158,9 @@ async function http(req, res) {
       return res.writeHead(500).end()
     }
   }
+  if (req.url.split('?')[0] === '/admin/') {
+    return res.writeHead(503, {'Content-Type':'text/plain; charset=utf-8'}).end('管理页面暂不可用，请联系维护人员检查后台构建。')
+  }
   res.writeHead(404).end()
 }
 
@@ -154,20 +185,61 @@ function sameSite({ origin, host }) {
   }
 }
 
-export function createServer({ timings, accounts:config, dbPath } = {}) {
+export function createServer({ timings, accounts:config, dbPath, voice, voiceEnabled, readMonitor } = {}) {
   const hub = new WebSocketServer({ noServer: true, maxPayload: 4096 })
   const onLogin = (uid,key) => rooms.seats.login(uid,key)
-  const accounts = config && openAccounts({...config,onLogin}, key => {
-    for (const ws of hub.clients) if (ws.accountKey===key) ws.close(4003,'session expired')
+  let metrics
+  const onActivity = (action,uid,time) => metrics?.accountActivity(action,uid,time)
+  const accounts = config && openAccounts({...config,onLogin,onActivity}, key => {
+    for (const ws of hub.clients) if (ws.accountKey===key) {
+      rooms.monitor.mark(ws,'normal')
+      rooms.voice?.revoke(ws)
+      ws.close(4003,'session expired')
+    }
   })
   const db = accounts?.db ?? (dbPath ? openDatabase(dbPath) : null)
   // A temporarily disabled mail service must not orphan a previous hand's scores.
   const history = accounts?.history ?? (db?.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='accounts'").get()
     ? createHistory(db) : null)
-  const rooms = new Rooms(timings,accounts,db && createRoomStore(db,history))
+  const serviceMode=createServiceMode({db,now:config?.now})
+  const runtime=createRuntimeSettings(db)
+  const rooms = new Rooms(timings,accounts,db && createRoomStore(db,history),serviceMode,runtime)
+  rooms.monitor=createMonitor({now:config?.now,read:readMonitor})
+  let admin
+  const site=siteChannel({hub,rooms,serviceMode,now:config?.now,
+    announcements:()=>admin?.announcements() ?? []})
+  rooms.site=site
+  accounts?.auth.setSitePolicy(site)
+  const audio = voiceConfig(voice)
+  if (audio) rooms.voice = new VoiceService(rooms,audio,voice.now)
+  else if (voice) console.warn('实时语音配置无效，已关闭实时语音')
+  if (accounts) {
+    try {
+      metrics = createMetrics({db,rooms,hub,accounts,now:config.now})
+    } catch {
+      // The optional overview must not lock players out of an otherwise healthy game.
+      console.error('运营统计初始化失败，概览暂时不可用')
+    }
+  }
+  admin = createAdmin({accounts,db,config,origin:config?.origin,now:config?.now,metrics,rooms,
+    serviceMode,changed:site.changed,hub,voiceInfo:deploymentInfo(voice,audio,voiceEnabled),
+    factories:{
+      announcements:createAnnouncements,
+      database:createDatabase,
+      mail:createMail,
+      rooms:createRoomOperations,
+      games:createGames,
+      players:createPlayers,
+    }})
   const server = httpServer((req,res) => {
-    if (rooms.failed && req.url === '/healthz') return res.writeHead(503).end()
+    if (req.url === '/healthz' && (rooms.failed || !serviceMode.healthy())) return res.writeHead(503).end()
+    if (req.url.startsWith('/api/admin/')) return admin.handle(req,res)
     if (!req.url.startsWith('/api/account/')) return http(req,res)
+    if (site.blocked()) {
+      req.resume()
+      return res.writeHead(503,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'})
+        .end('{"error":"游戏正在维护，请稍后再试"}')
+    }
     if (accounts) return accounts.handle(req,res)
     res.writeHead(503, {'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'})
       .end('{"error":"此服务器未启用账号功能"}')
@@ -175,6 +247,9 @@ export function createServer({ timings, accounts:config, dbPath } = {}) {
   server.checkpoint = () => rooms.checkpoint()
   server.on('upgrade', (req, socket, head) => {
     socket.on('error', () => socket.destroy())
+    if (req.url === '/ws/voice' && rooms.voice) {
+      return rooms.voice.upgrade(req,socket,head,site.blocked()?undefined:accounts?.auth.session(req)?.key)
+    }
     if (req.url !== '/ws' || !sameSite(req.headers)) {
       return socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n')
     }
@@ -184,29 +259,40 @@ export function createServer({ timings, accounts:config, dbPath } = {}) {
         /^(::ffff:)?127\.0\.0\.1$|^::1$/.test(socket.remoteAddress)) {
       lanUrl = lanAddresses(socket.localPort)[0]
     }
-    const enabled = !!accounts?.auth.canUse(req)
+    const enabled = !site.blocked() && !!accounts?.auth.canUse(req)
     const session = enabled ? accounts.auth.session(req) : null
     hub.handleUpgrade(req, socket, head, ws => {
+      rooms.monitor.track(ws,'game')
       ws.alive = true
       ws.accountKey = session?.key
-      ws.on('pong', () => { ws.alive = true })
+      ws.voiceEligible = audio?.allowed(req)
+      ws.on('pong', data => { ws.alive = true; heartbeatPong(ws,data) })
       rooms.attach(ws, lanUrl, enabled, session?.user)
     })
   })
 
   const heartbeat = setInterval(() => {
     for (const ws of hub.clients) {
-      if (ws.accountKey && !accounts.auth.valid(ws.accountKey)) ws.close(4003,'session expired')
-      else if (!ws.alive) ws.terminate()
+      if (ws.accountKey && !accounts.auth.valid(ws.accountKey)) {
+        rooms.monitor.mark(ws,'normal')
+        ws.close(4003,'session expired')
+      } else if (!ws.alive) {
+        rooms.monitor.mark(ws,'timeout')
+        ws.terminate()
+      }
       else {
         ws.alive = false
-        ws.ping()
+        heartbeatPing(ws)
       }
     }
   }, 15000).unref()
   server.on('close', () => {
     clearInterval(heartbeat)
+    rooms.monitor.close()
+    admin.close?.()
+    metrics?.close()
     rooms.dispose()
+    rooms.voice?.close()
     hub.close()
     accounts?.close()
     if (!accounts) db?.close()
@@ -217,7 +303,7 @@ export function createServer({ timings, accounts:config, dbPath } = {}) {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const host = process.env.HOST || '0.0.0.0'
   const dbPath = resolve(process.env.MAHJONG_DATA_DIR || 'data/account','mahjong.sqlite')
-  const server = createServer({accounts:accountConfig(),dbPath})
+  const server = createServer({accounts:accountConfig(),dbPath,voice:voiceEnvironment(),voiceEnabled:process.env.VOICE_ENABLED})
   const shutdown = () => {
     try {
       server.checkpoint()

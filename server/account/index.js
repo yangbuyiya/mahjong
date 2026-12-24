@@ -9,7 +9,7 @@ function json(res, status, value) {
 export function openAccounts(options, onRevoke) {
   const {dbPath,origin,sendCode,now} = options
   const db = openDatabase(dbPath)
-  const auth = createAuth({db,sendCode,origin,onRevoke,now,onLogin:options.onLogin})
+  const auth = createAuth({db,sendCode,origin,onRevoke,now,onLogin:options.onLogin,onActivity:options.onActivity})
   const history = createHistory(db)
   return {
     db,auth,history,

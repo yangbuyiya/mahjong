@@ -10,13 +10,23 @@ export function createChallenges(now, sendCode) {
   const quotas = new Map()
   const digest = (id, code) => createHmac('sha256', secret).update(id + ':' + code).digest()
 
-  function limit(key, maximum, period) {
+  let observer
+  // Monitoring is best effort. Neither a failed write nor a failed report
+  // may affect quotas, the SMTP call, or the lifetime of a code.
+  function report(method,...args) {
+    try { return observer?.[method](...args) } catch { /* keep verification independent */ }
+  }
+
+  function limit(key, maximum, period, rule) {
     let window = quotas.get(key)
     if (!window || window.end <= now()) {
       window = { end: now() + period, count: 0 }
       quotas.set(key, window)
     }
-    if (++window.count > maximum) reject(429, '请求较频繁，请稍后再试')
+    if (++window.count > maximum) {
+      if (rule) report('hit',rule)
+      reject(429, '请求较频繁，请稍后再试')
+    }
   }
 
   function prune() {
@@ -28,20 +38,23 @@ export function createChallenges(now, sendCode) {
   async function issue(email, purpose, exists, peer) {
     if (!['register', 'reset'].includes(purpose)) reject(400, '验证码用途无效')
     const id = purpose + ':' + email
-    limit('cooldown:' + id, 1, minute)
-    limit('mail:' + email, 6, 60 * minute)
+    limit('cooldown:' + id, 1, minute, 'cooldown')
+    limit('mail:' + email, 6, 60 * minute, 'mail')
     // Behind a reverse proxy the transport address can represent many users.
-    limit('outbox:' + peer, 120, 60 * minute)
+    limit('outbox:' + peer, 120, 60 * minute, 'outbox')
     pending.delete(id)
     if (exists !== (purpose === 'reset')) return
     const code = String(randomInt(1000000)).padStart(6, '0')
     const item = { hash: digest(id, code), end: now() + 10 * minute, tries: 5, ready: false }
     pending.set(id, item)
+    const event = report('start',purpose,email)
     try {
-      await sendCode({ email, code, purpose })
+      const result = await sendCode({ email, code, purpose })
       item.ready = true
-    } catch {
+      if (event) report('finish',event,true,result)
+    } catch (error) {
       if (pending.get(id) === item) pending.delete(id)
+      if (event) report('finish',event,false,error)
       reject(503, '邮件发送失败，请稍后再试')
     }
   }
@@ -63,6 +76,7 @@ export function createChallenges(now, sendCode) {
 
   return {
     issue, consume, prune,
+    observe(value) { observer = value },
     request(peer) {
       limit('global', 1200, minute)
       limit('peer:' + peer, 240, minute)

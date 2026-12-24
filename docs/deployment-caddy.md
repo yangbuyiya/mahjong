@@ -36,6 +36,17 @@ sudo bash deploy/deploy.sh mj.example.com
 
 脚本等待首次证书签发，并从游戏容器经网关验证 HTTPS 首页、`/healthz` 和 `/ws` 的 WSS 大厅握手。此检查保留真实域名和证书校验，直接使用容器网络找到网关。它不验证公网 DNS 路由或跨网访问，仍要执行下一节。
 
+## 可选的好友房通话
+
+默认关闭，游客房间也可以启用。参照[语音部署指南](deployment-voice.md)创建 `/etc/mahjong/voice.env`，也可在命令中显式指定绝对路径，如 `sudo MAHJONG_VOICE_ENV=/opt/mahjong/voice.env bash deploy/deploy.sh mj.example.com`。修改后重新执行部署命令。只有游戏容器读取这些变量。Caddy 按原站点代理 `/ws` 和 `/ws/voice`，可选 Coturn 单独运行。
+
+部署巡检只检查游戏。语音启用后，以下命令额外校验语音入口，保留域名和证书检查。随后从公网实测两人通话。回滚到 1.9.4 前，先按[停用语音和回退](deployment-voice.md#停用语音和回退)处理，再按下文使用旧目录。
+
+```bash
+game=$(sudo docker ps -q --filter label=com.docker.compose.project=sichuan-mahjong --filter label=com.docker.compose.service=game)
+sudo docker exec "$game" node deploy/probe.mjs https://mj.example.com --gateway --voice
+```
+
 ## 公网验收
 
 在部署服务器以外的网络执行 `curl -fsS https://mj.example.com/healthz`，预期得到 `{"ok":true}`。持有项目和已安装依赖的电脑也能执行 `node deploy/probe.mjs https://mj.example.com`，它会进一步检查首页、证书及大厅通信。

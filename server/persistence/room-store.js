@@ -1,5 +1,5 @@
 import { createCleanup } from './cleanup.js'
-import { snapshot, restoreRoom } from './snapshot.js'
+import { snapshot, restoreRoom, playedTime } from './snapshot.js'
 
 // Each table holds at most one version per room. Keep the seat list in seat
 // order as a unit so a waiting-room reshuffle cannot overwrite a neighbour.
@@ -31,20 +31,62 @@ export function createRoomStore(db,history) {
   const putHand = db.prepare(`INSERT INTO game_snapshots VALUES (?,?,?)
     ON CONFLICT(code) DO UPDATE SET hand_id=excluded.hand_id,hand=excluded.hand WHERE hand<>excluded.hand`)
   const clearHand = db.prepare('DELETE FROM game_snapshots WHERE code=?')
+  const current = db.prepare('SELECT hand_id FROM game_snapshots WHERE code=?')
+  const settled = db.prepare('SELECT 1 FROM game_settlements WHERE hand_id=?')
   const settle = db.prepare('INSERT INTO game_settlements VALUES (?,?) ON CONFLICT(hand_id) DO NOTHING')
   const all = db.prepare(`SELECT code,info,seats,series,hand FROM game_rooms
     LEFT JOIN game_seats USING(code) LEFT JOIN game_series USING(code) LEFT JOIN game_snapshots USING(code)`)
 
   return {
-    remove:cleanup.remove,
+    // Waiting rooms have no unsettled hand to dissolve. In particular a
+    // completed table must never activate a second, "dissolved" outcome.
+    removeWaitingInTransaction(room) {
+      const saved=current.get(room.code)
+      if (room.game ? room.game.phase!=='over' || saved?.hand_id!==room.handId || !settled.get(room.handId)
+        : !!saved) throw Error('等待桌状态与持久记录不符')
+      cleanup.remove(room.code)
+    },
+    // The caller owns the write transaction. Socket effects must wait for
+    // COMMIT, including when an administrator also records a dissolution.
+    removeInTransaction(code) {
+      const handId = current.get(code)?.hand_id
+      const after = handId && this.onHandEnd?.(handId,'dissolved')
+      cleanup.remove(code)
+      return after
+    },
+    remove(code) {
+      let after
+      db.exec('BEGIN IMMEDIATE')
+      try {
+        after = this.removeInTransaction(code)
+        db.exec('COMMIT')
+      } catch (error) {
+        db.exec('ROLLBACK')
+        throw error
+      }
+      after?.()
+    },
+    // A seat can be released by immediate moderation or during recovery of
+    // an older snapshot. The frozen hand and series must stay untouched.
+    updateSeatsInTransaction(room) {
+      if (room.players.every(p=>p.bot)) return this.removeInTransaction(room.code)
+      const {info,seats} = snapshot(room,Date.now())
+      putRoom.run(room.code,info)
+      putSeats.run(room.code,seats)
+    },
     save(room,now=Date.now(),removeAfter=false) {
       const {code,game,handId,roster} = room
       const state = removeAfter ? null : snapshot(room,now)
+      const elapsed = game?.phase==='over' ? playedTime(room,now) : undefined
+      let after
       db.exec('BEGIN IMMEDIATE')
       try {
         if (game?.phase==='over' && settle.run(handId,now).changes) {
           if (roster && !history) throw new Error('已登录玩家缺少战绩存储')
           history?.save(roster,game,handId,now)
+          this.onGameHistory?.(room,now)
+          this.onSettlement?.(game.variant,now,elapsed)
+          after = this.onHandEnd?.(handId,'settled')
           cleanup.prune(now)
         }
         if (removeAfter) cleanup.remove(code)
@@ -60,6 +102,11 @@ export function createRoomStore(db,history) {
         db.exec('ROLLBACK')
         throw error
       }
+      if (elapsed!=null) {
+        room.playedMs = elapsed
+        delete room.playingSince
+      }
+      after?.()
     },
     load(now=Date.now()) {
       try {

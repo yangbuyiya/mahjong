@@ -53,6 +53,25 @@ if [[ -n ${MAHJONG_ACCOUNT_ENV:-} || -e $env_file ]]; then
     esac
   done < "$env_file"
 fi
+unset VOICE_ENABLED VOICE_ORIGIN VOICE_POLICY VOICE_STUN_URLS VOICE_TURN_URLS VOICE_TURN_SECRET
+voice_file=${MAHJONG_VOICE_ENV:-/etc/mahjong/voice.env}
+if [[ -n ${MAHJONG_VOICE_ENV:-} || -e $voice_file || -L $voice_file ]]; then
+  [[ $voice_file == /* && -f $voice_file && -r $voice_file ]] ||
+    fail '请为 MAHJONG_VOICE_ENV 指定服务器上可读的绝对文件路径'
+  seen=' '
+  while IFS= read -r line || [[ -n $line ]]; do
+    line=${line%$'\r'}
+    case "$line" in
+      ''|'#'*) continue ;;
+      VOICE_ENABLED=true|VOICE_ENABLED=false|VOICE_POLICY=auto|VOICE_POLICY=relay|VOICE_ORIGIN=*|VOICE_STUN_URLS=*|VOICE_TURN_URLS=*|VOICE_TURN_SECRET=*) ;;
+      *) fail '语音配置文件格式错误，请按 deploy/voice.env.example 填写' ;;
+    esac
+    key=${line%%=*}
+    [[ $seen != *" $key "* ]] || fail '语音配置文件含重复项目'
+    seen+="$key "
+    export "$line"
+  done < "$voice_file"
+fi
 compose() {
   docker compose --project-name sichuan-mahjong --env-file /dev/null -f deploy/compose.yaml "$@"
 }

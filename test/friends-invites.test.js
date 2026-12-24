@@ -71,6 +71,16 @@ function waiting(t,variant) {
   return {...setup,host,friend,code:host.state().code}
 }
 
+test('准备维护的准入检查在发送和接受好友邀请之前生效',t=>{
+  const {rooms,host,friend}=waiting(t)
+  const id=invite(host,friend)
+  rooms.serviceMode={publicState:()=>({phase:'preparing'})}
+  assert.match(friend.friend('accept',{id},false).message,/维护/)
+  assert.match(host.friend('invite',{target:friend.uid},false).message,/维护/)
+  assert.equal(host.state().players.length,1)
+  assert.equal(friend.state().screen,'lobby')
+})
+
 for (const elapsed of [29999,30000,30001]) {
   test('邀请发出 '+elapsed+' 毫秒后处理，清理回调延迟也不延长时限',t=>{
     const {host,friend} = waiting(t)

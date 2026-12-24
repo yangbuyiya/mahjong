@@ -18,11 +18,28 @@
   <link rel="stylesheet" href="/guidance/table.css">
   <link rel="stylesheet" href="/series/room.css">
   <link rel="stylesheet" href="/sound-settings.css">
+  <link rel="stylesheet" href="/site.css">
   <script type="importmap">{"imports":{"three":"/vendor/three.module.js"}}</script>
   <script type="module" src="/app.js"></script>
 </head>
 <body>
   <script>
+    // A browser can deny all site storage, including access to the getter.
+    // Keep settings and a guest seat usable within this document in that case.
+    for (const key of ['localStorage','sessionStorage']) {
+      try {
+        const storage = window[key]
+        storage.setItem('mahjong:probe','1')
+        storage.removeItem('mahjong:probe')
+      } catch {
+        const data = new Map()
+        Object.defineProperty(window,key,{value:{
+          getItem: k => data.get(k) ?? null,
+          setItem: (k,v) => data.set(k,String(v)),
+          removeItem: k => data.delete(k),
+        }})
+      }
+    }
     // Resolve the saved region before CSS can request a default backdrop.
     const saved = localStorage.getItem("variant")
     document.body.dataset.region = saved === "changsha" || saved === "hongzhong" ? "hunan" : "sichuan"
@@ -62,6 +79,34 @@
         <button class="solo" data-do="practice"><i data-icon="bot"></i>人机练习<i data-icon="next"></i></button>
       </div>
     </div>
+  </main>
+  <aside id="site-banners" aria-label="大厅消息" hidden>
+    <button id="site-prepare" aria-haspopup="dialog" hidden>
+      <strong>准备维护 · 暂停开局和邀约</strong>
+      <span></span><small></small>
+    </button>
+    <div id="site-roll" hidden>
+      <button id="site-title" aria-haspopup="dialog"><b></b><span></span></button>
+      <button id="site-next" aria-label="下一条公告"><small></small><i data-icon="next"></i></button>
+    </div>
+  </aside>
+  <aside id="site-table" aria-label="牌桌消息" hidden>
+    <button id="site-toggle" aria-controls="site-list" aria-expanded="false"></button>
+    <div id="site-list" hidden tabindex="0"></div>
+  </aside>
+  <dialog id="site-read" aria-labelledby="site-headline">
+    <button class="close" aria-label="关闭公告"><i data-icon="close"></i></button>
+    <small></small><h2 id="site-headline"></h2>
+    <article tabindex="0"></article>
+    <button class="jade">知道了</button>
+  </dialog>
+  <main id="maintenance" hidden>
+    <section class="panel">
+      <span class="game-logo" aria-hidden="true"></span>
+      <h2>游戏维护中</h2>
+      <p></p><strong></strong>
+      <small role="status"></small>
+    </section>
   </main>
   <section id="waiting" hidden></section>
   <main id="table" hidden>

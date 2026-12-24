@@ -13,9 +13,23 @@ const winds='东南西北', suits='万筒条'
 const pts=n=>n>0?'+'+n:n
 const modes={practice:'人机练习',match:'全球匹配',private:'好友房'}
 let state, board, winDisplay, meldCue, chosen=[], deadline=0
+// Every state packet rewrites these regions as whole markup. Skipping an
+// identical write avoids re-parsing the large hand markup, and keeps keyboard
+// focus from falling back to <body> between packets.
+function paint(id, html, locator) {
+  const box = $('#'+id)
+  const active = document.activeElement
+  const at = locator && box.contains(active)
+    ? [...box.querySelectorAll(locator(active))].indexOf(active) : -1
+  if (box.__painted !== html) {
+    box.innerHTML = html
+    box.__painted = html
+  }
+  if (at >= 0) box.querySelectorAll(locator(active))[at]?.focus({preventScroll:true})
+}
 function seats(){
   const {game:g,seat,players}=state
-  $('#seats').innerHTML=players.map((p,i)=>{
+  paint('seats', players.map((p,i)=>{
     const data=g.players[i]
     const turn=g.phase==='turn' && g.turn===i
     const badge=data.won?'已胡':data.ready?'已选':turn?'出牌':''
@@ -31,7 +45,7 @@ function seats(){
       ${data.lack!==null?'<i>缺'+suits[data.lack]+'</i>':''}</span></span>
       ${i===seat?'<span class="chat-icon">'+icon('chat')+'互动</span>':''}${badge?'<small>'+badge+'</small>':''}
     </button>`
-  }).join('')
+  }).join(''), el=>`.seat[data-seat="${el.dataset.seat}"]`)
 }
 
 function drawHand(){
@@ -40,14 +54,14 @@ function drawHand(){
   const match=index===null ? null : hand[index]
   board.setMatch(match)
   showWaits(state,index)
-  $('#hand').innerHTML=hand.map((t,i)=>{
+  paint('hand', hand.map((t,i)=>{
     const selected=chosen.includes(i)
     const disabled=!o?.exchange && !o?.discard?.includes(t)
     const dim=o?.discard && disabled
     return `<button data-do="tile" class="tile ${selected?'up':t===match?'same':''} ${dim?'dim':''} ${drawn!==null&&i===hand.length-1?'drawn':''}"
       aria-label="${tileName(t)}" aria-pressed="${selected}" data-index="${i}" data-tile="${t}" ${disabled?'disabled':''}>
       <img src="${picture(t)}" draggable="false" alt=""></button>`
-  }).join('')
+  }).join(''), el=>`.tile[data-index="${el.dataset.index}"]`)
 }
 function button(doWhat,label,style='',extra='') {
   return `<button data-do="${doWhat}" class="act ${style}" ${extra}>${label}</button>`
@@ -81,7 +95,10 @@ function controls(){
   } else if(me.won)text='你已胡牌 · 观战中'
   else if(g.phase==='exchange'||g.phase==='lack')text='已确认 · 等待其他玩家'
   else text=g.phase==='claim'?'等待其他玩家响应':winds[g.turn]+'家出牌中'
-  $('#controls').innerHTML=`<span class="hint">${text}</span><div class="actions">${buttons}</div>`
+  paint('controls', `<span class="hint">${text}</span><div class="actions">${buttons}</div>`,
+    el=>'[data-do="'+el.dataset.do+'"]'+
+      (el.dataset.suit!=null?'[data-suit="'+el.dataset.suit+'"]':'')+
+      (el.dataset.tile!=null?'[data-tile="'+el.dataset.tile+'"]':''))
 }
 function result(){
   const {game:g,mode,seat,players,round,code,hostSeat,waitFriends,series}=state
@@ -97,7 +114,7 @@ function result(){
   const playerStatus=p=>p.filler?'电脑':p.bot?'已离桌':!p.online?'离线':p.nextReady?'已准备':'未准备'
   const ranks=players.map((p,i)=>({...p,i,...g.players[i]})).sort((a,b)=>b.score-a.score)
   const finishedVariant=g.variant || state.variant
-  $('#results').innerHTML=`<div class="panel ${practice?'':'social-results'} ${series?'series-results':''}">
+  paint('results', `<div class="panel ${practice?'':'social-results'} ${series?'series-results':''}">
     <h2><span class="game-logo" aria-hidden="true"></span>${practice?'本局':'第 '+round+' 局'}结算
       ${series?`<button data-do="report" aria-haspopup="dialog">${series.finished?'总战报':'本组战报'}${icon('next')}</button>`:''}
     </h2>
@@ -123,7 +140,7 @@ function result(){
     <div class="pair"><button class="ivory" data-do="leave">返回大厅</button>
     ${match&&missing?'<button class="jade" data-do="rematch">重新匹配</button>':
       `<button class="jade" data-do="again" aria-pressed="${!!ready}">${practice?'再练一局':ready?'取消准备':series?.finished?'再开一组':'下一局'}</button>`}
-    </div></div>`
+    </div></div>`, el=>'[data-do="'+el.dataset.do+'"]')
 }
 export function tick(){
   const timer=$('#timer')
@@ -174,6 +191,7 @@ export function updateTable(s,initialSnapshot) {
     if(!resumed)meldCue.show(previous,s)
     if(g.phase==='win'){
       for(const id of ['center','recent','controls']) $('#'+id).replaceChildren()
+      $('#controls').__painted=''
     } else {
       const phase={exchange:'换三张',lack:'定缺',claim:'响应',turn:'出牌',over:'结束'}
       $('#center').innerHTML=`<div class="dial"><span>${phase[g.phase]}</span><strong id="timer"></strong><span>余 ${g.remaining} 张</span></div>`

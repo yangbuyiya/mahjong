@@ -5,8 +5,13 @@ export const active = room => !!room.game && room.game.phase !== 'over'
 // Sockets and timers are process-local. A restored step receives a new action
 // id, while the stable handId is retained for accounting across restarts.
 export function restoreTables(service) {
+  service.recovering=true
   const saved = service.store?.load() ?? []
+  const restricted = service.serviceMode && service.serviceMode.publicState().phase!=='open'
   for (const room of saved) {
+    // Never revive a stale waiting seat from a release that predates the
+    // maintenance lock. Keep inconsistent storage visible to the clear check.
+    if (restricted && !active(room)) continue
     if (active(room)) {
       room.id = randomBytes(12).toString('hex')
       room.recoveredHand = room.handId
@@ -19,8 +24,13 @@ export function restoreTables(service) {
       else service.expireLater(player)
     }
     service.rooms.set(room.code,room)
+  }
+  service.moderation?.reconcile()
+  for (const room of service.rooms.values()) {
+    service.onAdminRefresh?.(room)
     service.schedule(room)
   }
+  service.recovering=false
 }
 
 // Missing seats are temporary drivers, never invited filler bots. At the end
@@ -43,19 +53,24 @@ export function releaseAbsent(room,seats,online) {
 
 // Discard uncommitted in-memory changes on I/O failure. Reconnect clients
 // only to the last durable state. Never retry the player command itself.
-export function storageFault(service) {
+export function storageFault(service,retrying=false) {
   if (service.failed) return
   service.failed = true
+  if (!retrying) service.monitor?.fault('storage')
   console.error('牌局保存失败，正在从已提交的记录恢复，请检查数据卷')
-  for (const player of service.sessions.values()) player.ws?.close(1011,'storage unavailable')
+  for (const player of service.sessions.values()) if (player.ws) {
+    service.monitor?.mark(player.ws,'storage')
+    player.ws.close(1011,'storage unavailable')
+  }
   service.dispose()
   service.retry = setTimeout(()=>{
     try {
       restoreTables(service)
       service.failed = false
     } catch {
+      service.monitor?.fault('game')
       service.failed = false
-      storageFault(service)
+      storageFault(service,true)
     }
   },2000).unref()
 }

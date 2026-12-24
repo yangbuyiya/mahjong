@@ -130,6 +130,7 @@ function pause(){
   mix=dry=null
   step=0
 }
+export { pause as pauseMusic }
 
 function reset() {
   pause()
@@ -166,9 +167,17 @@ async function playRecording(id, bus) {
   }
 }
 
+let ducking = false
 function mixLevel() {
   const id = currentTrack()
-  return musicVolume / 100 * (id === 'sichuan' || id === 'hunan' ? 1.65 : .42)
+  return musicVolume / 100 * (ducking ? .28 : 1) * (id === 'sichuan' || id === 'hunan' ? 1.65 : .42)
+}
+
+// Apply the current preference even when the track changes mid-conversation.
+export function setVoiceDucking(active) {
+  if (active === ducking) return
+  ducking = active
+  if (mix) mix.gain.setTargetAtTime(mixLevel(), audio.currentTime, active ? .04 : .15)
 }
 
 export function setMusicVolume(value) {
@@ -180,7 +189,7 @@ export function setMusicVolume(value) {
 }
 
 export function resumeMusic(){
-  if (!enabled || !musicVolume || !window.AudioContext || document.hidden) return
+  if (!enabled || !musicVolume || !window.AudioContext || document.hidden || document.body.dataset.screen==='maintenance') return
   audio = audioContext()
   if(!mix){
     const id = currentTrack()

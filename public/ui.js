@@ -29,11 +29,11 @@ export function esc(value) {
 }
 
 let hide
-export function toast(text) {
+export function toast(text, duration=2400) {
   clearTimeout(hide)
   $('#notice').textContent = text
   $('#notice').classList.add('show')
-  hide = setTimeout(() => $('#notice').classList.remove('show'), 2400)
+  hide = setTimeout(() => $('#notice').classList.remove('show'), duration)
 }
 export function dialog(title, body, formAction='') {
   const el = $('#modal')

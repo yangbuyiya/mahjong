@@ -58,6 +58,7 @@ function panel({user,enabled,onChange}, initial) {
   const open = () => modal.open && root.isConnected
   const find = selector => root.querySelector(selector)
   let view, timer, busy = false, disposeHistory
+  const controller = new AbortController()
 
   // An identity change must finish before the player can enter a table.
   function guard(event) {
@@ -73,6 +74,7 @@ function panel({user,enabled,onChange}, initial) {
     modal.removeEventListener('cancel',guard)
     modal.removeEventListener('click',guard,true)
     clearTimeout(timer)
+    if (document.body.dataset.screen==='maintenance') controller.abort()
     disposeHistory?.()
     form.remove()
     title.remove()
@@ -151,13 +153,13 @@ function panel({user,enabled,onChange}, initial) {
     for (const control of form.elements) control.disabled = true
     feedback(sending?'正在发送验证码…':'正在处理…')
     try {
-      await request(action,{body:sending ? {email:data.email,purpose:view} : data})
+      await request(action,{body:sending ? {email:data.email,purpose:view} : data,signal:controller.signal})
       if (sending) {
         cooldowns.set(sent,Date.now()+60000)
         setTimeout(() => cooldowns.delete(sent),60000)
         if (open()) feedback('验证码已发送，10 分钟内有效')
-      } else {
-        if (open()) modal.close()
+      } else if (open()) {
+        modal.close()
         toast(messages[action])
         onChange()
       }

@@ -3,6 +3,27 @@ import { test } from 'node:test'
 import { act, createGame, resumeWin } from '../server/game.js'
 import { FriendSeries } from '../server/series.js'
 
+test('运营默认值仅在开房时复制，续组继承、房主改约及快照恢复互不覆盖',()=>{
+  const defaults={rounds:1,turnSeconds:15}
+  const series=new FriendSeries(defaults)
+  defaults.rounds=8
+  defaults.turnSeconds=30
+  assert.equal(series.turnTime(20000),15000)
+  const players=Array.from({length:4},(_,i)=>({name:'玩家'+i}))
+  for (const p of players) series.join(p)
+  series.begin(players)
+  series.settle(1,{phase:'over',players:players.map(()=>({score:0})),statement:{winners:[],transfers:[]}})
+  assert.deepEqual(series.next,{length:1,seconds:15})
+  const saved=FriendSeries.restore(structuredClone(series.snapshot()))
+  saved.advance()
+  assert.deepEqual([saved.number,saved.length,saved.seconds],[2,1,15])
+  assert.ok(series.configure({length:4,seconds:20},{game:{phase:'over'},players}))
+  series.advance()
+  assert.deepEqual([series.length,series.seconds],[4,20])
+  const fresh=new FriendSeries(defaults)
+  assert.deepEqual([fresh.length,fresh.seconds],[8,30])
+})
+
 function mixedTable() {
   const series = new FriendSeries()
   const players = [
