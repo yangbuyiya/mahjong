@@ -9,6 +9,7 @@ const shapes = {
   muted: '<path d="M3 9h4l5-5v16l-5-5H3zM16 10l5 5m0-5-5 5"/>',
   book: '<path d="M12 6Q8 3 2 5v14q6-2 10 1 4-3 10-1V5Q16 3 12 6v14"/>',
   full: '<path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/>',
+  install: '<path d="M12 3v10m0 0 4-4m-4 4L8 9"/><path d="M4 16v3q0 2 2 2h12q2 0 2-2v-3"/>',
   exit: '<path d="M20 12H4m7-7-7 7 7 7"/>',
   globe: '<circle cx="12" cy="12" r="9.5"/><ellipse cx="12" cy="12" rx="4.5" ry="9.5"/><path d="M2.5 12h19M5 6q7 3 14 0M5 18q7-3 14 0"/>',
   create: '<path d="M2 11 12 3l10 8M5 10v9a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-9M9 14h6m-3-3v6"/>',

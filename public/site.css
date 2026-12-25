@@ -116,3 +116,12 @@ body:has(#invitations:not([hidden])) #site-banners {visibility:hidden}
 /* 大厅角落的客户端版本号：不遮挡操作，跟随安全区域 */
 #lobby{position:relative}
 #lobby .app-version{position:absolute;right:calc(10px + env(safe-area-inset-right));bottom:calc(8px + env(safe-area-inset-bottom));margin:0;font-size:12px;line-height:1.2;opacity:.55;pointer-events:none;letter-spacing:.02em}
+
+/* 首局后的添加到桌面轻提醒：不获取焦点，关闭后仅保留手动入口 */
+#install-hint{position:absolute;left:50%;bottom:calc(16px + env(safe-area-inset-bottom));transform:translateX(-50%);
+  display:flex;align-items:center;gap:.7em;padding:.5em .55em .5em 1.1em;border-radius:999px;white-space:nowrap;
+  font-size:13px;color:#3d2c14;border:1px solid #c8944f;box-shadow:0 4px 15px #52271428,inset 0 0 0 3px #fff7de;
+  background:linear-gradient(135deg,#fffef5f7,#fff1cfee);z-index:6;pointer-events:auto}
+#install-hint[hidden]{display:none}
+#install-hint .round{width:2.2em;height:2.2em;min-height:0}
+@media(max-width:560px){#install-hint{font-size:12px;gap:.5em;padding-left:.8em;max-width:calc(100vw - 24px)}#install-hint span{overflow:hidden;text-overflow:ellipsis}}

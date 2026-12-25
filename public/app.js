@@ -10,6 +10,7 @@ import { agreement, canConfigure, configureSeries, inviteBox, loadQr, loadReport
 import { releaseSeat, resumeNotice } from './handoff.js'
 import { createSocial } from './social.js'
 import { createSite, showFinalScore } from './site.js'
+import { openInstall, noteFinished, lobbyIdle, hideHint } from './install.js'
 
 document.querySelectorAll('[data-icon]').forEach(el => el.outerHTML = icon(el.dataset.icon))
 audioButton()
@@ -245,6 +246,10 @@ function connect() {
         if (initialSnapshot && notice && ['game','room'].includes(message.screen)) toast(notice)
         initialSnapshot=false
         hearTable(message)
+        // 本人真实终局（含练习）：待回大厅空闲后才有唯一一次轻提醒
+        if (state.screen!=='lobby' && state.game?.phase==='over') noteFinished()
+        if (state.screen==='lobby') lobbyIdle(ready && site.phase==='open')
+        else hideHint()
         if (finalScore && state.screen==='lobby') showFinalScore(finalScore)
         else if (first && invitation && state.screen==='lobby' && site.phase==='open') join(invitation)
         finalScore=null
@@ -457,6 +462,7 @@ document.addEventListener('click', async e=>{
       $('#modal').close()
       break
     case 'rules': dialog(variants[variant].label+' · 玩法',regionalRules[variant]||rules);break
+    case 'install': openInstall();break
     case 'full':
       try {
         if(document.fullscreenElement) await document.exitFullscreen()
