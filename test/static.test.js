@@ -101,3 +101,70 @@ test('MP3 直接传输原始文件并保留缓存更新校验', async t => {
   assert.deepEqual(file.body, await readFile(new URL('../public' + path, import.meta.url)))
   assert.equal((await read(path, 'identity', { etag: file.headers.etag })).status, 304)
 })
+
+test('应用清单声明川湘麻将身份、固定首页与全屏回退，图标可取且带房号访问不改身份', async t => {
+  const read = await serve(t)
+  const manifest = await read('/manifest.webmanifest', 'gzip')
+  assert.equal(manifest.status, 200)
+  assert.equal(manifest.headers['content-type'], 'application/manifest+json')
+  assert.equal(manifest.headers['content-encoding'], 'gzip')
+  const app = JSON.parse(gunzipSync(manifest.body))
+  assert.equal(app.name, '川湘麻将')
+  assert.equal(app.short_name, '川湘麻将')
+  assert.equal(app.lang, 'zh-CN')
+  assert.equal(app.start_url, '/')
+  assert.equal(app.scope, '/')
+  // 全屏优先，独立窗口回退，不锁定方向
+  assert.equal(app.display, 'fullscreen')
+  assert.ok(app.display_override?.includes('standalone'))
+  assert.equal(app.orientation, undefined)
+  assert.equal(app.theme_color, '#123e34')
+  // 清单里声明的每个图标必须可取，尺寸与声明一致
+  assert.ok(app.icons.length >= 2)
+  for (const icon of app.icons) {
+    const file = await read(icon.src)
+    assert.equal(file.status, 200, icon.src)
+    assert.equal(file.headers['content-type'], 'image/png', icon.src)
+    assert.equal(file.body.readUInt32BE(16), Number(icon.sizes.split('x')[0]), icon.src)
+    assert.equal(file.body.readUInt32BE(20), Number(icon.sizes.split('x')[1]), icon.src)
+  }
+  // 苹果触控图标随首页声明并可取
+  const home = await read('/', 'gzip')
+  assert.match(gunzipSync(home.body).toString(), /rel="manifest" href="\/manifest\.webmanifest"/)
+  assert.match(gunzipSync(home.body).toString(), /rel="apple-touch-icon" href="\/art\/apple-touch-icon\.png"/)
+  const touch = await read('/art/apple-touch-icon.png')
+  assert.equal(touch.status, 200)
+  assert.equal(touch.body.length, touch.headers['content-length'] ? +touch.headers['content-length'] : touch.body.length)
+  assert.equal(touch.body.readUInt32BE(16), 180)
+  assert.equal(touch.body.readUInt32BE(20), 180)
+  // 带房号的邀请链接不改变应用身份：清单与首页内容一致
+  assert.deepEqual(gunzipSync((await read('/manifest.webmanifest?room=123456', 'gzip')).body), gunzipSync(manifest.body))
+  const withRoom = await read('/?room=123456', 'gzip')
+  assert.deepEqual(withRoom.headers.etag, home.headers.etag)
+  assert.deepEqual(gunzipSync(withRoom.body), gunzipSync(home.body))
+})
+
+test('首页随附实际版本，大厅角落显示且不被远端发布覆盖', async t => {
+  const read = await serve(t)
+  const home = await read('/', 'gzip')
+  const html = gunzipSync(home.body).toString()
+  // 页面版本来自服务端注入的发布版本，与发布索引一致
+  const pkg = await import('../package.json', { with: { type: 'json' } })
+  const version = pkg.default.version
+  assert.match(html, new RegExp(`<meta name="app-version" content="${version}">`))
+  const probe = await read('/release.json')
+  assert.equal(JSON.parse(probe.body).version, version)
+  // 页面自带填充脚本：读 meta 而非远端接口，旧页面连新服务不提前变号
+  assert.match(html, /querySelector\('meta\[name="app-version"\]'\)/)
+  assert.doesNotMatch(html, /release\.json/)
+  assert.match(html, /id="app-version"/)
+  assert.match(html, /class="app-version"/)
+  // 同页面重复请求命中条件请求；版本变化时 ETag 必然变化
+  const cached = await read('/', 'gzip', { etag: home.headers.etag })
+  assert.equal(cached.status, 304)
+  assert.ok(home.headers.etag.includes('v' + version))
+  // HEAD 与 gzip 一致
+  const head = await read('/', 'gzip', { method: 'HEAD' })
+  assert.equal(head.headers.etag, home.headers.etag)
+  assert.equal(+head.headers['content-length'], home.body.length)
+})
