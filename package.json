@@ -13,6 +13,8 @@
     "test:admin": "node scripts/admin-check.js",
     "test:browser": "node scripts/browser-check.js",
     "test:install": "node scripts/install-check.js",
+    "test:boot": "node scripts/boot-check.js",
+    "test:window": "node scripts/window-check.js",
     "test:voice": "node scripts/voice-check.js",
     "test:voice-chat": "node scripts/voice-controls-check.js && node scripts/voice-relay-check.js && node scripts/voice-chat-check.js",
     "test:interaction": "node scripts/interaction-check.js",

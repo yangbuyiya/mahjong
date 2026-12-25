@@ -26,6 +26,20 @@
   <script type="module" src="/app.js"></script>
 </head>
 <body>
+  <div id="boot">
+    <img src="/art/logo.webp" alt="" width="192" height="192">
+    <strong>川湘麻将</strong>
+    <p id="boot-status" role="status">正在连接…</p>
+    <button class="jade" id="boot-retry" type="button">立即重试</button>
+    <div id="boot-invite" hidden>
+      <div class="boot-buttons">
+        <button class="ivory" id="boot-copy-link" type="button">复制邀请链接</button>
+        <button class="ivory" id="boot-copy-code" type="button">复制房号</button>
+      </div>
+      <label>复制受限时可手动选取<input id="boot-link" readonly aria-label="邀请链接"></label>
+    </div>
+    <small id="boot-guide" hidden>当前浏览器连接受限：点右上角「…」选择「在浏览器打开」，用系统浏览器继续游戏。</small>
+  </div>
   <script>
     // A browser can deny all site storage, including access to the getter.
     // Keep settings and a guest seat usable within this document in that case.

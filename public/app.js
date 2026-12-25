@@ -59,8 +59,70 @@ function syncVoiceChat() {
   }).finally(()=>{ if (loading===voiceLoading) voiceLoading=null })
 }
 let user = null, enabled = false, reconnect
-const invitation = new URLSearchParams(location.search).get('room')
-if (invitation !== null) history.replaceState(null,'','/')
+// 尽早读取本次导航中唯一合法的六位房号：只保留在该页内存，立即清除地址参数。
+// 邀请不写入启动地址、资源键或日志；非法或缺失参数按普通启动处理。
+let invitation = null
+{
+  const raw = new URLSearchParams(location.search).get('room')
+  if (/^\d{6}$/.test(raw ?? '')) invitation = raw
+  if (raw !== null) history.replaceState(null, '', '/')
+}
+
+// —— 冷启动品牌等待画面：反映真实连接阶段，可操作后立即移除，前台恢复不重播 ——
+const boot = document.getElementById('boot')
+const bootStatus = $('#boot-status'), bootRetry = $('#boot-retry')
+const bootInvite = $('#boot-invite'), bootLink = $('#boot-link'), bootGuide = $('#boot-guide')
+let bootGone = !boot
+function showBoot(status, { retry = true, invite = false, guide = false } = {}) {
+  if (bootGone) return
+  bootStatus.textContent = status
+  bootRetry.hidden = !retry
+  bootInvite.hidden = !invite || !invitation
+  bootGuide.hidden = !guide
+  if (invite && invitation) {
+    bootLink.value = (lan || location.origin) + '/?room=' + invitation
+    $('#boot-copy-link').dataset.copy = bootLink.value
+    $('#boot-copy-code').dataset.copy = invitation
+  }
+}
+function closeBoot() {
+  if (bootGone) return
+  bootGone = true
+  boot.remove()
+}
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text)
+    return true
+  } catch { return false }
+}
+bootRetry?.addEventListener('click', () => {
+  bootStatus.textContent = '正在连接…'
+  connect()
+})
+for (const [id, label] of [['boot-copy-link', '已复制邀请链接'], ['boot-copy-code', '已复制房号']]) {
+  document.getElementById(id)?.addEventListener('click', async e => {
+    const text = e.currentTarget.dataset.copy
+    if (await copyText(text)) bootStatus.textContent = label
+    else bootStatus.textContent = '复制失败，请手动选取下方链接'
+  })
+}
+// 联网恢复后自动重试；断网时如实显示连接状态。
+const weChat = /MicroMessenger/i.test(navigator.userAgent)
+window.addEventListener('online', () => { if (!ready) { bootStatus.textContent = '网络已恢复，正在重连…'; connect() } })
+window.addEventListener('offline', () => showBoot('网络已断开，等待恢复…', { retry: false, guide: weChat }))
+
+// 牌桌优先横屏：仅在设备支持方向锁定时尝试，玩家可随时用系统手势退出。
+// 结算属于本局延续，保持方向；回大厅释放限制。
+let orientationBusy = false
+function orientTable(lock) {
+  const orientation = screen.orientation
+  if (!orientation?.lock) return
+  orientationBusy = true
+  orientation.lock(lock ? 'landscape' : 'any')
+    .catch(() => {})
+    .finally(() => { orientationBusy = false })
+}
 
 function refreshEntries() {
   const preparing=site.phase==='preparing'
@@ -185,6 +247,7 @@ function connect() {
         retry=500
         ready=true
         $('#lost').hidden=true
+        closeBoot()
         site.welcome(message.site)
         if (site.phase==='maintenance') break
         if (!message.site?.entries) voiceConfig = message.voiceChat
@@ -251,7 +314,10 @@ function connect() {
         if (state.screen==='lobby') lobbyIdle(ready && site.phase==='open')
         else hideHint()
         if (finalScore && state.screen==='lobby') showFinalScore(finalScore)
-        else if (first && invitation && state.screen==='lobby' && site.phase==='open') join(invitation)
+        else if (first && invitation && state.screen==='lobby' && site.phase==='open') {
+          join(invitation)
+          invitation = null   // 邀请只对本次主动打开有效，确认一次后不再重放
+        }
         finalScore=null
         first=false
         site.screen(state.game?.phase==='over'?'results':state.screen)
@@ -286,21 +352,25 @@ function connect() {
     $('#net').classList.remove('online')
     $('#lost').hidden=false
     if (site.phase==='maintenance' || document.body.dataset.screen==='maintenance') {
+      closeBoot()
       reconnect=setTimeout(connect,retry)
       retry=Math.min(30000,retry*2)
       return
     }
     if (e.code===4001) {
+      closeBoot()
       sessionStorage.removeItem('session')
       $('#lost').innerHTML='该座位已在另一页面打开 <button onclick="location.reload()">重新进入大厅</button>'
       return
     }
     if (e.code===4002) {
+      closeBoot()
       releaseSeat(render,user?.name ?? $('#name').textContent)
       first=false
       return connect()
     }
     if (e.code===4003) {
+      closeBoot()
       first=false
       $('#modal').close()
       $('#modal').replaceChildren()
@@ -308,6 +378,8 @@ function connect() {
       $('#name').textContent=localStorage.getItem('name') || nick
       sessionStorage.removeItem('session')
     }
+    // 启动画面阶段如实显示连接失败与可用操作；进过游戏后沿用既有断线提示
+    if (!bootGone) showBoot('连接失败，请检查网络后重试', { invite: true, guide: weChat })
     reconnect=setTimeout(connect,retry)
     retry=Math.min(5000,retry*1.6)
   }
@@ -394,6 +466,9 @@ function render(s,initialSnapshot) {
     $('#waiting').hidden=lobby||game
     if (lobby||game) $('#waiting').replaceChildren()
     $('#table').hidden=!game
+    // 牌桌（含结算）优先横屏；离开牌桌释放本局方向限制
+    if (s.screen==='game') orientTable(true)
+    else if (state?.screen==='game') orientTable(false)
   }
   if (changed || s.screen!==state?.screen) syncSkin()
   if (!game&&!lobby) waiting(s)

@@ -216,7 +216,13 @@ export function clearTable(){
   board?.destroy()
   showWaits(null,null)
   state=board=null
-  for(const id of ['results','hand','seats','controls','center','match-label','recent'])$('#'+id).replaceChildren()
+  // Clear the skip-write cache too, or a new table whose controls match the
+  // last painted markup byte-for-byte would render as an empty panel.
+  for(const id of ['results','hand','seats','controls','center','match-label','recent']){
+    const box=$('#'+id)
+    box.replaceChildren()
+    box.__painted=''
+  }
 }
 document.addEventListener('skinchange',()=>{
   if(!state)return
