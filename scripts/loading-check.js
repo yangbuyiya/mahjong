@@ -229,6 +229,75 @@ async function recovery() {
   console.log('✓ 失败不阻塞手牌、重试复用、关闭取消、恢复不补播、过期语录和迟到胡牌声音丢弃')
 }
 
+async function cacheReuse() {
+  const context = await browser.newContext({ viewport:{width:844,height:390}, isMobile:true, hasTouch:true })
+  const page = await context.newPage()
+  page.setDefaultTimeout(10000)
+  page.on('pageerror', e => errors.push('缓存复用:' + e.message))
+  const url = 'http://127.0.0.1:' + server.address().port + '/'
+
+  // 冷启动（默认四川）：SW 首次注册预热启动集；页面尚不受控，动态素材走网络。
+  // 启动集不含任何地区素材——首次访问不因安装预取另一地区。
+  await page.goto(url)
+  await page.waitForSelector('#net.online')
+  await page.evaluate(() => navigator.serviceWorker.ready)
+  await page.waitForFunction(async () => {
+    const keys = await (await caches.open('chuanxiang-player')).keys()
+    return keys.some(r => new URL(r.url).pathname === '/art/icon-192.png')
+  }, null, { timeout: 15000 })
+  const cold = await page.evaluate(async () =>
+    (await (await caches.open('chuanxiang-player')).keys()).map(r => new URL(r.url).pathname))
+  assert.ok(!cold.includes('/art/hunan.webp') && !cold.includes('/art/hunan-title.webp'),
+    '启动集预热不含另一地区素材')
+
+  // 受控后访问：四川素材按用途首次请求入缓存
+  await page.reload()
+  await page.waitForSelector('#net.online')
+  await page.waitForFunction(async () => {
+    const keys = (await (await caches.open('chuanxiang-player')).keys())
+      .map(r => new URL(r.url).pathname)
+    return keys.includes('/art/mountain.webp') && keys.includes('/art/title.webp')
+  }, null, { timeout: 15000 })
+
+  // 热启动：核心资源应直接命中缓存，不再到达网络（route 只统计真实网络请求）
+  const network = []
+  await context.route('**/*', route => { network.push(new URL(route.request().url()).pathname); return route.continue() })
+  await page.reload()
+  await page.waitForSelector('#net.online')
+  await page.waitForLoadState('networkidle')
+  for (const core of ['/app.js', '/style.css', '/ui.js', '/table.js']) {
+    assert.ok(!network.includes(core), '热启动核心资源应复用缓存：' + core)
+  }
+
+  // 切换地区：湖南大厅只补湖南素材，仍不预取整包语音、引擎或后台
+  await page.evaluate(() => { localStorage.variant = 'changsha' })
+  await page.reload()
+  await page.waitForSelector('#net.online')
+  await page.waitForFunction(async () => {
+    const keys = (await (await caches.open('chuanxiang-player')).keys())
+      .map(r => new URL(r.url).pathname)
+    return keys.includes('/art/hunan.webp') && keys.includes('/art/hunan-title.webp')
+  }, null, { timeout: 10000 })
+  const store2 = await page.evaluate(async () =>
+    (await (await caches.open('chuanxiang-player')).keys()).map(r => new URL(r.url).pathname))
+  assert.ok(store2.includes('/art/hunan-title.webp'), '切换地区只补所需素材')
+  assert.ok(!store2.some(p => p.startsWith('/vendor/')), '大厅不缓存三维引擎')
+  assert.ok(!store2.some(p => p.startsWith('/admin')), '后台不入缓存')
+  assert.ok(!store2.some(p => p.startsWith('/win/effects/')), '大厅不缓存胡牌特效')
+  assert.ok(!store2.some(p => p.startsWith('/voice-chat/')), '大厅不缓存实时通话模块')
+  assert.ok(!store2.some(p => /quick-\d+\.mp3$/.test(p)), '趣味试听页不整包缓存')
+
+  // 再次热启动：地区素材同样复用
+  const again = []
+  await context.route('**/*', route => { again.push(new URL(route.request().url()).pathname); return route.continue() })
+  await page.reload()
+  await page.waitForSelector('#net.online')
+  await page.waitForLoadState('networkidle')
+  assert.ok(!again.includes('/art/hunan-title.webp'), '再次热启动复用地区素材')
+  await context.close()
+  console.log('✓ 冷启动预热启动集，热启动核心与地区素材全走缓存，切地区只补所需、不预取整包语音皮肤引擎后台')
+}
+
 try {
   server.listen(0,'127.0.0.1')
   await once(server,'listening')
@@ -236,6 +305,7 @@ try {
   await lobby()
   await waiting()
   await recovery()
+  await cacheReuse()
   assert.deepEqual(errors,[])
 } finally {
   await browser?.close()
