@@ -179,6 +179,14 @@ sudo nginx -t && sudo nginx -s reload
 
 用手机移动数据打开 `https://你的域名/healthz`，再打开域名首页创建房间。用其他网络打开邀请链接，验证四人能进同一桌。页面正常但一直断线时检查 `/ws` 是否返回 101。启用语音时再用 `node deploy/probe.mjs https://你的域名 --voice` 验证信令入口，然后用两个设备实际相互收音。完整跨网检查见[验收表](deployment-caddy.md#公网验收)。
 
+### 更新探测与静态缓存的代理检查
+
+客户端靠 `/release.json` 探测发布变化，靠首页里的发布标识比较运行版本。代理对这两个入口**不要长期缓存**：`/release.json` 被缓存固定后，已打开的页面探测不到新发布，发布回退也会被误读；首页带 ETag 协商（`Cache-Control: no-cache`），原样转发即可。检查方法：部署新版后，`curl -s https://你的域名/release.json | head -c 200` 的 `version` 应立即变为新版本；回退旧版时同样立即变化。若代理开启了缓存，请为 `/release.json` 配置 `proxy_no_cache 1` 或跳过缓存区。
+
+Nginx 不需要为 Service Worker 做额外配置：`/sw.js` 与普通静态文件一样走协商缓存，客户端自行管理本地副本。客户端的离线缓存只存同源公开静态资源；代理不应改写这些响应的内容类型，也不要对静态路径注入额外查询参数，否则内容校验会把它们当作不同资源。
+
+客户端回退演练（v2.0.6 → 无发布索引的旧服务）由 `node scripts/update-check.js` 覆盖：旧站连续确认后客户端自行注销本地缓存并透传旧站，服务器侧无需下发清理脚本。只需保证回退时 `/healthz` 与首页正常可访问，客户端即会在退避确认后自动恢复旧版入口。
+
 ## 备份和恢复
 
 单容器默认使用 [Docker 命名卷](https://docs.docker.com/engine/storage/volumes/) `mahjong-data`，迁移后使用安装包旁的 `data/`。Compose 默认使用独立的 `sichuan-mahjong_game_data`。数据库位于容器内 `/data/account/mahjong.sqlite`，目录属主为 `1000:1000`。下面的备份命令直接读取当前容器的挂载，适用于这两种存储方式。不要执行 `docker compose down -v` 或清理备份卷。

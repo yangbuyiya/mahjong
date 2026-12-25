@@ -92,8 +92,11 @@ async function releaseProbe(req, res, release) {
 async function homePage(req, res, release) {
   const html = await readFile(staticFile('/'))
   const version = await release.version()
-  const body = html.includes('@@VERSION@@')
-    ? Buffer.from(html.toString('utf8').replace('@@VERSION@@', version))
+  const revision = (await release.index()).revision
+  const body = html.includes('@@VERSION@@') || html.includes('@@REVISION@@')
+    ? Buffer.from(html.toString('utf8')
+        .replace('@@VERSION@@', version)
+        .replace('@@REVISION@@', revision))
     : html
   const coding = encoding(req.headers['accept-encoding'], true)
   if (!coding) return res.writeHead(406).end()

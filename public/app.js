@@ -11,6 +11,7 @@ import { releaseSeat, resumeNotice } from './handoff.js'
 import { createSocial } from './social.js'
 import { createSite, showFinalScore } from './site.js'
 import { openInstall, noteFinished, lobbyIdle, hideHint } from './install.js'
+import { nudge } from './updates.js'
 
 document.querySelectorAll('[data-icon]').forEach(el => el.outerHTML = icon(el.dataset.icon))
 audioButton()
@@ -472,6 +473,8 @@ function render(s,initialSnapshot) {
     // 牌桌（含结算）优先横屏；离开牌桌释放本局方向限制
     if (s.screen==='game') orientTable(true)
     else if (state?.screen==='game') orientTable(false)
+    // 回到大厅即可催一次更新检查（忙碌与空闲判定由更新模块自理）
+    if (s.screen==='lobby') nudge()
   }
   if (changed || s.screen!==state?.screen) syncSkin()
   if (!game&&!lobby) waiting(s)
