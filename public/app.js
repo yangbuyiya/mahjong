@@ -217,6 +217,9 @@ function accountChanged() {
 }
 function connect() {
   clearTimeout(reconnect)
+  // 并发触发（断线退避循环、online 恢复、手动重试）时只保留最后一条：
+  // 旧连接立即关闭，其 onclose 命中代次守卫，不会再次排程重连。
+  socket?.close()
   site.disconnect()
   let initialSnapshot=true, notice
   const ws = socket = new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/ws')

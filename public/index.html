@@ -165,6 +165,13 @@
       shown.textContent = 'v' + appVersion
       shown.hidden = false
     }
+    // 玩家端静态缓存：仅安全上下文可注册；局域网 HTTP、注册失败或禁用存储
+    // 时静默跳过，游戏照常在线运行。
+    addEventListener('load', () => {
+      try {
+        navigator.serviceWorker?.register('/sw.js')?.catch(() => {})
+      } catch {}
+    })
   </script>
 </body>
 </html>
