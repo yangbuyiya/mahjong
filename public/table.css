@@ -7,7 +7,9 @@ body[data-screen=game] .landscape{display:none}
 #table:before{content:"";position:absolute;inset:0;opacity:.17;background-image:url("art/felt.svg");pointer-events:none;z-index:-1;mix-blend-mode:overlay}
 #table:after{content:"";position:absolute;inset:-3px;pointer-events:none;border-radius:4%;box-shadow:0 0 0 18px #2e2119,inset 0 0 0 5px #9c714b,inset 0 0 2dvh .6dvh #08271dc9}
 #match-info{display:flex;position:absolute;top:2dvh;left:calc(2% + 3.8em);font-size:clamp(12px,1.75dvh,16px);font-weight:600;gap:15px;height:3em;align-items:center;letter-spacing:.05em;color:#f7e9bb}
-#match-info button{width:2em;height:2em;border-radius:50%;background:#07332e9e}
+#match-info button{width:2em;height:2em;border-radius:50%;background:#07332e9e;position:relative}
+/* Invisible hit-area padding: at small font sizes these icons measure ~22px. */
+#match-info button::after{content:'';position:absolute;inset:-11px}
 #board{position:absolute;left:2%;width:96%;top:10dvh;height:61dvh;pointer-events:none}
 #board canvas{width:100%;height:100%;display:block}
 #center{position:absolute;width:min(12.3dvh,17vw);aspect-ratio:1;left:50%;top:40.5%;transform:translate(-50%,-50%);border-radius:50%;box-shadow:0 0 0 1px #e3cc8977,0 0 0 .65dvh #0840334d,0 0 0 .8dvh #f8cf832b,0 1dvh 2dvh #031f1d47;background:linear-gradient(#063930,#164039);display:grid;place-items:center}
@@ -17,6 +19,9 @@ body[data-screen=game] .landscape{display:none}
 #recent:not(:empty){position:absolute;right:max(4%,env(safe-area-inset-right));bottom:21.3%;display:flex;gap:.75em;align-items:center;text-align:right;font-weight:600;font-size:clamp(12px,1.75dvh,20px);line-height:1.45}
 #recent img{width:2.4em;background:linear-gradient(#fffcef,#ffe5ac);border-radius:10%;box-shadow:0 3px 0 #ae8050,0 5px 9px #06251866}
 .seat{position:absolute;display:flex;align-items:center;background:linear-gradient(120deg,#042f2abb,#052a26e8);border:1px solid #ffffff30;box-shadow:0 4px 12px #062c233b;border-radius:2.8em;padding:.3em 1em .3em .3em;font-size:clamp(12px,1.65dvh,18px);gap:.54em;white-space:nowrap}
+/* Invisible hit-area padding: the pill measures ~38px tall on small screens.
+   6px overhang because Chromium hit-testing is unreliable below that. */
+.seat::after{content:'';position:absolute;inset:-6px -8px}
 .wind{width:2em;aspect-ratio:1;display:grid;place-items:center;border-radius:50%;background:linear-gradient(#fff3cd,#ceaa71);color:#173f33;font:700 1.43em var(--serif);border:2px solid #956d3c;position:relative}
 .wind em{position:absolute;right:-.25em;bottom:-.19em;font:700 .58em "Microsoft YaHei",sans-serif;color:white;background:#b63722;padding:.1em .24em;border-radius:4px}
 .person{display:flex;flex-direction:column;gap:.12em;line-height:1.35}
