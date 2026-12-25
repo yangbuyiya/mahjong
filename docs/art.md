@@ -41,6 +41,20 @@
 
 大厅昵称旁、好友房和匹配队列中的本人座位、结算页及音频署名页共用 [192 像素的 WebP 图标](../public/art/logo.webp)。浏览器标签页使用[多尺寸图标](../public/favicon.ico)，包含 16、32 和 48 像素三个版本。游戏无需下载文档中的 PNG 原图。
 
+### PWA 桌面图标
+
+由 [generate-icons 脚本](../scripts/generate-icons.js)从[透明原图](brand/logo.png)一次性生成，纯 Node 解码缩放，无新增依赖。重新生成：`node scripts/generate-icons.js`。
+
+| 文件 | 尺寸 | 用途 |
+| --- | --- | --- |
+| [icon-192.png](../public/art/icon-192.png) | 192×192 透明 | 应用清单普通图标（any） |
+| [icon-512.png](../public/art/icon-512.png) | 512×512 透明 | 应用清单普通图标（any） |
+| [icon-maskable-192.png](../public/art/icon-maskable-192.png) | 192×192 | 应用清单可蒙版图标（Android 圆形裁切） |
+| [icon-maskable-512.png](../public/art/icon-maskable-512.png) | 512×512 | 应用清单可蒙版图标（Android 圆形裁切） |
+| [apple-touch-icon.png](../public/art/apple-touch-icon.png) | 180×180 | iOS 主屏幕图标（系统自动圆角） |
+
+可蒙版与苹果图标配墨绿渐变底和鎏金细环，主体收入 safe zone，圆形、圆角与方形裁切下熊猫、赤狐与红中均完整可辨，核对预览见 [pwa-icon-preview.png](screenshots/pwa-icon-preview.png)。清单中的应用名为「川湘麻将」，图标内不叠加文字。favicon 沿用现有 [favicon.ico](../public/favicon.ico)。
+
 ## 图片生成提示词
 
 ### 川湘麻将 Logo

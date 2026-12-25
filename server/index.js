@@ -1,6 +1,7 @@
 import { createServer as httpServer } from 'node:http'
-import { createReadStream, existsSync } from 'node:fs'
+import { createReadStream } from 'node:fs'
 import { readFile, stat } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
 import { networkInterfaces } from 'node:os'
 import { extname, resolve } from 'node:path'
 import { pipeline } from 'node:stream/promises'
@@ -8,6 +9,8 @@ import { pathToFileURL } from 'node:url'
 import { promisify } from 'node:util'
 import { gzip } from 'node:zlib'
 import { WebSocketServer } from 'ws'
+import { staticFile, mime, textTypes, adminRoot } from './static.js'
+import { createRelease } from './release.js'
 import { Rooms } from './rooms.js'
 import { openAccounts } from './account/index.js'
 import { accountConfig } from './account/mail.js'
@@ -30,41 +33,6 @@ import { createAnnouncements } from './admin/announcements.js'
 import { createServiceMode } from './admin/service-mode.js'
 import { siteChannel } from './site.js'
 
-// The image includes only compiled UI files. A local build stays out of public/.
-const adminRoot = existsSync(new URL('../public/admin/index.html', import.meta.url))
-  ? new URL('../public/admin/', import.meta.url)
-  : new URL('../admin-web/dist/', import.meta.url)
-
-const vendor = new Map([
-  ['/vendor/three.module.js', 'three/build/three.module.js'],
-  ['/vendor/three.core.js', 'three/build/three.core.js'],
-  ['/vendor/RoundedBoxGeometry.js', 'three/examples/jsm/geometries/RoundedBoxGeometry.js'],
-  ['/vendor/qrcode.js', 'qrcode-generator/qrcode.js'],
-])
-
-const mime = {
-  '.html': 'text/html; charset=utf-8',
-  '.css': 'text/css; charset=utf-8',
-  '.js': 'text/javascript; charset=utf-8',
-  '.mjs': 'text/javascript; charset=utf-8',
-  '.json': 'application/json',
-  '.png': 'image/png',
-  '.jpg': 'image/jpeg',
-  '.jpeg': 'image/jpeg',
-  '.ico': 'image/x-icon',
-  '.webp': 'image/webp',
-  '.avif': 'image/avif',
-  '.svg': 'image/svg+xml',
-  '.woff2': 'font/woff2',
-  '.woff': 'font/woff',
-  '.ttf': 'font/ttf',
-  '.otf': 'font/otf',
-  '.wav': 'audio/wav',
-  '.ogg': 'audio/ogg',
-  '.mp3': 'audio/mpeg',
-}
-
-const textTypes = new Set(['.html', '.css', '.js', '.mjs', '.json', '.svg'])
 const compress = promisify(gzip)
 const compressed = new Map()
 
@@ -96,20 +64,56 @@ function gzipBody(file, tag) {
   return body
 }
 
-// Only serve the public tree and the specific vendor files consumed by the client.
-function staticFile(url) {
-  const path = decodeURIComponent(url.split('?')[0])
-  if (path === '/') return new URL('../public/index.html', import.meta.url)
-  if (path === '/admin/') return new URL('index.html', adminRoot)
-  if (vendor.has(path)) return new URL('../node_modules/' + vendor.get(path), import.meta.url)
-  if (/^\/(?:[\p{L}\d_-][\p{L}\d_.-]*\/)*[\p{L}\d_-][\p{L}\d_.-]*$/u.test(path) &&
-      Object.hasOwn(mime, extname(path))) {
-    if (path.startsWith('/admin/')) return new URL(path.slice(7), adminRoot)
-    return new URL('../public' + path, import.meta.url)
+// The public release index: version, content revision and per-file digests.
+// Served from memory; the ETag follows the revision so a same-version
+// repack still invalidates cached probes.
+async function releaseProbe(req, res, release) {
+  const { revision, body } = await release.payload()
+  const coding = encoding(req.headers['accept-encoding'], true)
+  if (!coding) return res.writeHead(406).end()
+  const tag = `W/"${revision}-${coding}"`
+  res.setHeader('ETag', tag)
+  const matches = req.headers['if-none-match']?.split(',').some(t =>
+    t.trim() === '*' || t.trim().replace(/^W\//, '') === tag.slice(2))
+  if (matches) return res.writeHead(304).end()
+  const payload = coding === 'gzip' ? await compress(body) : body
+  if (coding === 'gzip') {
+    res.setHeader('Content-Encoding', coding)
+    res.setHeader('Vary', 'Accept-Encoding')
   }
+  res.writeHead(200, { 'Content-Type': 'application/json', 'Content-Length': payload.length })
+  if (req.method === 'HEAD') return res.end()
+  res.end(payload)
 }
 
-async function http(req, res) {
+// The lobby page ships the version it was built from: inject the release
+// version into the placeholder so a deployed-but-not-switched release never
+// changes what the running page reports.
+async function homePage(req, res, release) {
+  const html = await readFile(staticFile('/'))
+  const version = await release.version()
+  const body = html.includes('@@VERSION@@')
+    ? Buffer.from(html.toString('utf8').replace('@@VERSION@@', version))
+    : html
+  const coding = encoding(req.headers['accept-encoding'], true)
+  if (!coding) return res.writeHead(406).end()
+  // Version plus content digest: a same-version repair must still revalidate.
+  const tag = `W/"v${version}-${createHash('sha256').update(body).digest('hex').slice(0, 16)}-${coding}"`
+  res.setHeader('ETag', tag)
+  const matches = req.headers['if-none-match']?.split(',').some(t =>
+    t.trim() === '*' || t.trim().replace(/^W\//, '') === tag.slice(2))
+  if (matches) return res.writeHead(304).end()
+  const payload = coding === 'gzip' ? await compress(body) : body
+  if (coding === 'gzip') {
+    res.setHeader('Content-Encoding', coding)
+    res.setHeader('Vary', 'Accept-Encoding')
+  }
+  res.writeHead(200, { 'Content-Type': mime['.html'], 'Content-Length': payload.length })
+  if (req.method === 'HEAD') return res.end()
+  res.end(payload)
+}
+
+async function http(req, res, release) {
   res.setHeader('X-Content-Type-Options', 'nosniff')
   res.setHeader('Referrer-Policy', 'no-referrer')
   res.setHeader('X-Frame-Options', 'SAMEORIGIN')
@@ -120,6 +124,8 @@ async function http(req, res) {
   if (req.url === '/healthz') {
     return res.writeHead(200, { 'Content-Type': 'application/json' }).end('{"ok":true}')
   }
+  if (req.url.split('?')[0] === '/release.json') return releaseProbe(req, res, release)
+  if (req.url.split('?')[0] === '/') return homePage(req, res, release)
   if (req.url.split('?')[0] === '/admin') return res.writeHead(308, {Location:'/admin/'}).end()
   try {
     const file = staticFile(req.url)
@@ -187,6 +193,7 @@ function sameSite({ origin, host }) {
 
 export function createServer({ timings, accounts:config, dbPath, voice, voiceEnabled, readMonitor } = {}) {
   const hub = new WebSocketServer({ noServer: true, maxPayload: 4096 })
+  const release = createRelease()
   const onLogin = (uid,key) => rooms.seats.login(uid,key)
   let metrics
   const onActivity = (action,uid,time) => metrics?.accountActivity(action,uid,time)
@@ -234,7 +241,7 @@ export function createServer({ timings, accounts:config, dbPath, voice, voiceEna
   const server = httpServer((req,res) => {
     if (req.url === '/healthz' && (rooms.failed || !serviceMode.healthy())) return res.writeHead(503).end()
     if (req.url.startsWith('/api/admin/')) return admin.handle(req,res)
-    if (!req.url.startsWith('/api/account/')) return http(req,res)
+    if (!req.url.startsWith('/api/account/')) return http(req, res, release)
     if (site.blocked()) {
       req.resume()
       return res.writeHead(503,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'})
