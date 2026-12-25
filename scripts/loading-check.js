@@ -10,7 +10,15 @@ const errors = []
 let browser
 
 async function open(variant = 'sichuan') {
-  const page = await browser.newPage({viewport:{width:844,height:390},isMobile:true,hasTouch:true})
+  // 每个测量页使用独立 context 并停用 SW：冷启动请求统计不受启动集
+  // 预热（缓存复用行为已由本脚本 cacheReuse 场景与 sw-check 专门覆盖）。
+  // 用 init script 移除 serviceWorker 而非 route 拦截：route 会绕过浏览器
+  // 网络缓存并干扰 favicon 等自动请求的计时。
+  const context = await browser.newContext({viewport:{width:844,height:390},isMobile:true,hasTouch:true})
+  await context.addInitScript(() => {
+    Object.defineProperty(navigator, 'serviceWorker', { get: () => undefined, configurable: true })
+  })
+  const page = await context.newPage()
   page.setDefaultTimeout(10000)
   page.on('pageerror', e => errors.push(e.message))
   const files = []
@@ -63,7 +71,7 @@ async function open(variant = 'sichuan') {
   assert.ok(await page.evaluate(() => document.querySelector('h1 img').naturalWidth > 0))
   if (process.argv.includes('--screenshots')) await page.screenshot({path:'.tmp/loading-' + variant + '.png'})
   return {
-    page, effects, tap: name => page.tap('[data-do="' + name + '"]'),
+    page, context, effects, tap: name => page.tap('[data-do="' + name + '"]'),
     log: () => page.evaluate(() => window.log),
     hidden: hidden => page.evaluate(hidden => {
       Object.defineProperty(document,'hidden',{value:hidden, configurable:true})
@@ -97,7 +105,7 @@ async function simpleDisplay({page,tap}) {
 }
 
 async function lobby() {
-  const {page,tap,log} = await open('changsha')
+  const {page,context,tap,log} = await open('changsha')
   await page.locator('link[rel=icon]').evaluate(async link => {
     const icon = new Image()
     icon.src = link.href
@@ -122,12 +130,12 @@ async function lobby() {
   assert.deepEqual(history.requests,['quick-1.mp3','quick-2.mp3','quick-3.mp3','quick-1.mp3'])
   assert.equal(history.decoded.length,4)
   assert.deepEqual(history.starts[1], quick[0].q02)
-  await page.close()
+  await context.close()
   console.log('✓ 大厅与静音零录音，湖南无四川图片，趣味试听只取目标页并淘汰旧页')
 }
 
 async function waiting() {
-  const {page,tap,log,hidden,effects} = await open('hongzhong')
+  const {page,context,tap,log,hidden,effects} = await open('hongzhong')
   await page.evaluate(() => {window.hold='calls.mp3'})
   await tap('match')
   await page.waitForSelector('body[data-screen=queue]')
@@ -169,14 +177,14 @@ async function waiting() {
   assert.deepEqual(history.aborted,['calls.mp3','calls.mp3','calls.mp3'])
   assert.deepEqual(history.requests,[...history.aborted,'calls-male.mp3'])
   assert.ok(history.decoded[0] <= 320*1024)
-  await page.close()
-  await guest.page.close()
+  await context.close()
+  await guest.context.close()
   console.log('✓ 排队、隐藏、取消、切换音色与好友补位开局，复用候场报牌且静音客人无录音')
   console.log('✓ 大厅、排队、候场和简洁模式零特效请求，偏好独立、同桌差异、刷新记忆与系统减动')
 }
 
 async function recovery() {
-  const {page,tap,log} = await open()
+  const {page,context,tap,log} = await open()
   await page.evaluate(() => {window.fail='calls.mp3'})
   await tap('practice')
   await page.waitForSelector('#hand .tile')
@@ -225,7 +233,7 @@ async function recovery() {
   })
   await page.waitForFunction(n => log.decoded.length > n, decoded)
   assert.deepEqual((await log()).starts,[female.calls.peng,female.classic.wait], '语音迟到不应补报胡牌')
-  await page.close()
+  await context.close()
   console.log('✓ 失败不阻塞手牌、重试复用、关闭取消、恢复不补播、过期语录和迟到胡牌声音丢弃')
 }
 

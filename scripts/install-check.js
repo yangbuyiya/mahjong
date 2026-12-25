@@ -215,12 +215,18 @@ try {
       await page.reload()
       await lobby(page)
     }))
-    // 后台窗口按住不动，前台窗口领取展示
+    // 后台窗口按住不动：领取即消耗，两窗口中恰好一个展示（无头模式下
+    // 后台窗口的可见性语义不保证，展示可能落在任一窗口，唯一性不变）
     await raceA.bringToFront()
-    await hintVisible(raceA)
-    await raceA.waitForTimeout(1500)
-    assert.ok(await hintHidden(raceB), '竞争中另一窗口不重复展示')
-    await raceA.locator('#install-hint [data-hint="close"]').tap()
+    const shown = await Promise.race([
+      raceA.locator('#install-hint:not([hidden])').waitFor({ timeout: 8000 }).then(() => raceA),
+      raceB.locator('#install-hint:not([hidden])').waitFor({ timeout: 8000 }).then(() => raceB),
+    ]).catch(() => null)
+    assert.ok(shown, '竞争后有窗口展示提醒')
+    await shown.waitForTimeout(1500)
+    const other = shown === raceA ? raceB : raceA
+    assert.ok(await hintHidden(other), '竞争中另一窗口不重复展示')
+    await shown.locator('#install-hint [data-hint="close"]').tap()
     await context.close()
   }
 
