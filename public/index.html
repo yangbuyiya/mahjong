@@ -47,14 +47,6 @@
     const saved = localStorage.getItem("variant")
     document.body.dataset.region = saved === "changsha" || saved === "hongzhong" ? "hunan" : "sichuan"
     if (localStorage.getItem("skin") === "spring") document.body.dataset.skinBoot = ""
-    // The lobby corner shows the version shipped with this very page, never a
-    // remote value: a deployed but not yet switched release must not change it.
-    const appVersion = document.querySelector('meta[name="app-version"]')?.content ?? ''
-    if (/^\d+(?:\.\d+)*$/.test(appVersion)) {
-      const shown = document.getElementById('app-version')
-      shown.textContent = 'v' + appVersion
-      shown.hidden = false
-    }
   </script>
   <div class="landscape" aria-hidden="true"></div>
   <header>
@@ -74,6 +66,7 @@
       <button class="round" data-do="voice"><i data-icon="voice"></i></button>
       <button class="round" data-do="settings" title="声音与外观设置" aria-label="声音与外观设置" aria-haspopup="dialog"><i data-icon="settings"></i></button>
       <button class="round" data-do="rules" title="玩法说明" aria-label="玩法说明"><i data-icon="book"></i></button>
+      <button class="round" data-do="install" title="添加到桌面" aria-label="添加到桌面" hidden><i data-icon="install"></i></button>
       <button class="round" data-do="full" title="全屏" aria-label="全屏"><i data-icon="full"></i></button>
     </div>
   </header>
@@ -90,6 +83,11 @@
         <button class="solo" data-do="practice"><i data-icon="bot"></i>人机练习<i data-icon="next"></i></button>
       </div>
     </div>
+    <aside id="install-hint" hidden>
+      <span>打完了第一局？可以把川湘麻将放到桌面</span>
+      <button class="jade" type="button" data-hint="add">添加</button>
+      <button class="round" type="button" data-hint="close" aria-label="不再提醒"><i data-icon="close"></i></button>
+    </aside>
     <p class="app-version" id="app-version" hidden></p>
   </main>
   <aside id="site-banners" aria-label="大厅消息" hidden>
@@ -144,5 +142,15 @@
   <aside id="notice" role="status"></aside>
   <aside id="invitations" aria-label="好友邀约" hidden></aside>
   <div id="lost" hidden>连接已断开，正在重连…</div>
+  <script>
+    // The lobby corner shows the version shipped with this very page, never a
+    // remote value: a deployed but not yet switched release must not change it.
+    const appVersion = document.querySelector('meta[name="app-version"]')?.content ?? ''
+    if (/^\d+(?:\.\d+)*$/.test(appVersion)) {
+      const shown = document.getElementById('app-version')
+      shown.textContent = 'v' + appVersion
+      shown.hidden = false
+    }
+  </script>
 </body>
 </html>
