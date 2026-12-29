@@ -1,0 +1,7 @@
+{
+  "$comment": "OrcaCode Review 本地评审设置。block_on：哪些级别算阻塞（\"P0,P1\"，\"\" 表示都不阻塞）。language：en | zh | ja | ko。exclude：额外不审的 glob。rules：[{ path, rule 或 rule_file, replace? }] 按文件模式追加的检查清单。",
+  "block_on": "P0,P1",
+  "language": "zh",
+  "exclude": [],
+  "rules": []
+}

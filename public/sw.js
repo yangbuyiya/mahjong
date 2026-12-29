@@ -55,6 +55,9 @@ async function warmBootstrap() {
   }
   // 只在完整启动集就绪后发布首页。公开摘要与首页一并保存，重启后仍能核验。
   const headers=new Headers(home.headers)
+  // Body is stored uncompressed, so the gzip-variant ETag would validate the
+  // wrong bytes; drop it rather than serve a mismatched validator.
+  headers.delete('etag')
   headers.delete('content-encoding')
   headers.delete('content-length')
   headers.set('x-player-files',encodeURIComponent(JSON.stringify(Object.fromEntries(

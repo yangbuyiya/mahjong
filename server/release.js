@@ -97,7 +97,9 @@ export function createRelease({ version, enumerate, read } = {}) {
   }
 
   async function index() {
-    cached ??= build()
+    // A rejected build must not stay cached: clear the slot so the next
+    // caller rebuilds once the filesystem recovers.
+    cached ??= build().catch(error => { cached = null; throw error })
     return cached
   }
 

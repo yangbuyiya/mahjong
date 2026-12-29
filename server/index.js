@@ -88,16 +88,23 @@ async function releaseProbe(req, res, release) {
 
 // The lobby page ships the version it was built from: inject the release
 // version into the placeholder so a deployed-but-not-switched release never
-// changes what the running page reports.
+// changes what the running page reports. The injected page is a pure function
+// of version + revision (the revision digests the page itself), so the read
+// and replace work is cached until either changes.
+let homeCache
 async function homePage(req, res, release) {
-  const html = await readFile(staticFile('/'))
   const version = await release.version()
   const revision = (await release.index()).revision
-  const body = html.includes('@@VERSION@@') || html.includes('@@REVISION@@')
-    ? Buffer.from(html.toString('utf8')
-        .replace('@@VERSION@@', version)
-        .replace('@@REVISION@@', revision))
-    : html
+  if (homeCache?.key !== version + '\n' + revision) {
+    const html = await readFile(staticFile('/'))
+    homeCache = { key: version + '\n' + revision,
+      body: html.includes('@@VERSION@@') || html.includes('@@REVISION@@')
+        ? Buffer.from(html.toString('utf8')
+            .replace('@@VERSION@@', version)
+            .replace('@@REVISION@@', revision))
+        : html }
+  }
+  const body = homeCache.body
   const coding = encoding(req.headers['accept-encoding'], true)
   if (!coding) return res.writeHead(406).end()
   // Version plus content digest: a same-version repair must still revalidate.
@@ -116,6 +123,13 @@ async function homePage(req, res, release) {
   res.end(payload)
 }
 
+// A failed read must never reject unhandled — that crashes the process and
+// drops every table. Answer 500, or just end if headers already went out.
+const fail = res => {
+  if (res.headersSent) return res.end()
+  res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' }).end('静态资源读取失败')
+}
+
 async function http(req, res, release) {
   res.setHeader('X-Content-Type-Options', 'nosniff')
   res.setHeader('Referrer-Policy', 'no-referrer')
@@ -127,8 +141,8 @@ async function http(req, res, release) {
   if (req.url === '/healthz') {
     return res.writeHead(200, { 'Content-Type': 'application/json' }).end('{"ok":true}')
   }
-  if (req.url.split('?')[0] === '/release.json') return releaseProbe(req, res, release)
-  if (req.url.split('?')[0] === '/') return homePage(req, res, release)
+  if (req.url.split('?')[0] === '/release.json') return releaseProbe(req, res, release).catch(() => fail(res))
+  if (req.url.split('?')[0] === '/') return homePage(req, res, release).catch(() => fail(res))
   if (req.url.split('?')[0] === '/admin') return res.writeHead(308, {Location:'/admin/'}).end()
   try {
     const file = staticFile(req.url)
