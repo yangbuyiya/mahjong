@@ -116,3 +116,18 @@ test('首页引用发布探测所需的静态服务保持正确', async t => {
   const home = await read('/')
   assert.equal(home.status, 200)
 })
+
+test('构建失败不留在缓存：恢复后下一次调用重建成功', async () => {
+  let broken = true
+  const release = createRelease({
+    version: '2.0.6',
+    enumerate: async () => ['/', '/a.js'],
+    read: async path => { if (broken) throw new Error('disk unavailable'); return Buffer.from(`/*${path}*/`) },
+  })
+  await assert.rejects(release.index(), /disk unavailable/)
+  // 失败结果不被缓存：文件系统恢复后立即重建，不需要重启进程
+  broken = false
+  const index = await release.index()
+  assert.equal(index.version, '2.0.6')
+  assert.deepEqual(index.files.map(f => f.path), ['/', '/a.js'])
+})
