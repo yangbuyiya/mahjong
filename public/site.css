@@ -129,9 +129,10 @@ body:has(#invitations:not([hidden])) #site-banners {visibility:hidden}
 #boot-guide{max-width:420px;font-size:12px;opacity:.7;line-height:1.6}
 #boot-guide[hidden]{display:none}
 
-/* 大厅角落的客户端版本号：不遮挡操作，跟随安全区域 */
+/* 大厅角落的客户端版本号：不遮挡操作，跟随安全区域。半透明主题胶囊底
+   保证在米色与深色插画两种背景上都可读。 */
 #lobby{position:relative}
-#lobby .app-version{position:absolute;right:calc(10px + env(safe-area-inset-right));bottom:calc(8px + env(safe-area-inset-bottom));margin:0;font-size:12px;line-height:1.2;opacity:.55;pointer-events:none;letter-spacing:.02em}
+#lobby .app-version{position:absolute;right:calc(10px + env(safe-area-inset-right));bottom:calc(8px + env(safe-area-inset-bottom));margin:0;font-size:12px;line-height:1.2;color:#f3ead8;background:rgba(18,62,52,.5);padding:2px 8px;border-radius:10px;pointer-events:none;letter-spacing:.02em}
 
 /* 首局后的添加到桌面轻提醒：不获取焦点，关闭后仅保留手动入口 */
 body:not([data-screen=lobby]) [data-do=install]{display:none}
