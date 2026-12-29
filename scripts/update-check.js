@@ -141,13 +141,12 @@ try {
     await context.close()
   }
 
-  // —— 5.3 窗口协调：另一窗口在局不动，各自空闲各自切换 ——
+  // —— 5.3 窗口协调：同一浏览器中有窗口在局，两个页面都延后切换 ——
   {
-    // 两个独立 context（各自会话），SW 与缓存按 origin 共享，发布状态一致
+    // 同一 context 才真正共享 SW 和 CacheStorage
     const gameContext = await browser.newContext({ viewport: { width: 844, height: 390 }, hasTouch: true })
-    const lobbyContext = await browser.newContext({ viewport: { width: 844, height: 390 } })
     const inGame = await gameContext.newPage()
-    const lobbyPage = await lobbyContext.newPage()
+    const lobbyPage = await gameContext.newPage()
     for (const page of [inGame, lobbyPage]) {
       page.on('pageerror', e => errors.push('协调:' + e.message))
       await page.addInitScript(() => {
@@ -159,25 +158,28 @@ try {
     const r1 = await pageRevision(inGame)
     // 第二个窗口同发布起点（预热已就绪，跳过等待直接受控）
     await controlled(lobbyPage, url)
-    await gameContext.route("**/release.json", releaseRoute)
-    await mockHome(gameContext)
-    await lobbyContext.route("**/release.json", releaseRoute)
-    await mockHome(lobbyContext)
 
     await inGame.tap('[data-do="practice"]')
     await inGame.locator('[data-do="exchange"]').waitFor({ timeout: 20000 })
-    await waitReload(lobbyPage, r1)
+    await gameContext.route('**/art/icon-512.png*',route=>route.fulfill({
+      status:200,headers:{'content-type':'image/png'},body:marker
+    }))
+    await gameContext.route('**/release.json',releaseRoute)
+    await mockHome(gameContext)
+    await lobbyPage.waitForFunction(()=>window.__updatesTrace?.includes('busy-hold')).catch(async error=>{
+      console.log('共享窗口更新轨迹',await lobbyPage.evaluate(()=>window.__updatesTrace?.slice(-10)))
+      throw error
+    })
     assert.equal(await pageRevision(inGame), r1, '另一窗口在局不受影响')
-    assert.equal(await pageRevision(lobbyPage), releaseB.revision, '空闲窗口先切换')
+    assert.equal(await pageRevision(lobbyPage), r1, '共享缓存时大厅也延后切换')
 
     // 在局窗口回到自己空闲点后同样切换
     await inGame.tap('[data-do="exit"]')
     await inGame.tap('#modal [data-do="leave"]')
     await inGame.waitForSelector('body[data-screen="lobby"]')
-    await waitReload(inGame, r1)
+    await Promise.all([waitReload(inGame,r1),waitReload(lobbyPage,r1)])
     assert.equal(await pageRevision(inGame), releaseB.revision, '在局窗口空闲后切换')
     await gameContext.close()
-    await lobbyContext.close()
   }
 
   // —— 5.4 失败退避、文件损坏不切换、恢复后补齐、低版本发布照常跟随 ——
@@ -233,7 +235,12 @@ try {
     await controlled(page, url)
 
     // 旧站演练：发布探测 404，健康正常；首页内容区分新站与旧站
-    const legacyHome = '<!doctype html><title>川湘麻将</title><h1>川湘麻将</h1>'
+    const legacyHome = '<!doctype html><main id="lobby"></main><script type="module" src="/app.js"></script>'
+    let legacyScript=false
+    await context.route('**/app.js?retry=legacy-check',route=>route.fulfill({
+      status:200,headers:{'content-type':legacyScript?'text/javascript':'text/html'},
+      body:legacyScript ? "import {createSite} from './site.js'; new WebSocket('/ws'); const hello={type:'hello'}" : '<html>gateway</html>'
+    }))
     let legacyMode = 'off' // off/on=404，legacyPage 控制首页特征
     let legacyPage = false // true=无发布标识的旧页面
     await context.route('**/release.json*', route => {
@@ -254,6 +261,14 @@ try {
 
     // 连续确认旧站（无发布标识的旧首页）后：注销注册、清专属缓存、保留其他数据
     legacyPage = true
+    await page.waitForTimeout(4500)
+    assert.ok(await page.evaluate(()=>navigator.serviceWorker.controller),'代理错误页不视为可用的旧版脚本')
+    // 回退后的实际导航也要提供没有 PWA 注册入口的旧页面。否则新页面会再次安装工作线程。
+    // 仅模拟旧版不再注册 SW，导航与 WebSocket 仍由同一本地 HTTP 服务处理。
+    await page.addInitScript(()=>{
+      navigator.serviceWorker.register=()=>Promise.reject(new Error('旧服务无工作线程'))
+    })
+    legacyScript=true
     await page.waitForFunction(() => !navigator.serviceWorker.controller, null, { timeout: 20000 })
       .catch(async () => {
         console.log('[诊断] 轨迹:', await page.evaluate(() =>

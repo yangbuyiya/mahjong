@@ -65,7 +65,7 @@ function setup(t) {
     const ws=new Socket()
     ws.accountKey=accountKey
     f.rooms.attach(ws,null,true,uid ? {uid,name:'牌友'+uid} : undefined)
-    ws.frame('hello',{token})
+    ws.frame('hello',{seatConfirm:true,token})
     return ws
   }
   f.privateRoom=()=>{
@@ -205,6 +205,9 @@ test('八局约局第三局停在胡牌展示，保留语音和接管，完成�
   assert.throws(()=>f.post('confirm'),{reason:'mode_busy'})
   f.rooms.seats.login(1,'next')
   const mobile=f.connect(1,null,'next')
+  // 新端登录只提示，主动确认后才接管，旧端语音随转移撤销
+  assert.equal(mobile.last('welcome').seatHeld,true)
+  mobile.frame('takeover',{action:'confirm',id:mobile.last('welcome').seatOffer.id})
   assert.equal(mobile.last('welcome').handoff,true)
   assert.equal(call.code,4403)
   const nextCall=voice(f,mobile)

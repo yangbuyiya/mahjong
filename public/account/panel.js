@@ -27,26 +27,27 @@ function authFields(view) {
         <button type="button" data-account-code>发送验证码</button>
       </div></div>`}
   </div>
-  <div class="account-feedback" role="status" aria-live="polite">${login?'登录会自动接手该账号正在打的牌局。':''}</div>
+  <div class="account-feedback" role="status" aria-live="polite">${login?'其他设备正在打牌时，登录后可选择是否接管。':''}</div>
   <div class="account-submit">
     <button class="jade" type="submit" data-account-submit>${actions[view]}</button>
     ${login ? viewButton('reset','忘记密码？') : ''}
   </div>`
 }
 
-function accountCard(user) {
+function accountCard(user,held) {
   return `<div class="account-card">
     <strong>${esc(user.name)}</strong><span class="account-uid">玩家编号 ${user.uid}</span>
     <span class="account-email">${esc(user.email)}</span>
   </div>
   <div class="account-feedback" role="status"></div>
   <div class="account-submit">
+    ${held?'<button type="button" class="jade" data-do="requestSeat">申请接管牌局</button>':''}
     <button type="button" class="jade" data-account-view="history">${icon('log')}查看历史战绩</button>
     <button type="button" data-account-logout>退出登录</button>
   </div>`
 }
 
-function panel({user,enabled,onChange}, initial) {
+function panel({user,enabled,onChange,held}, initial) {
   const modal = $('#modal')
   if (modal.open) return
   dialog('<span class="game-logo" aria-hidden="true"></span><span class="account-title"></span>',
@@ -118,7 +119,7 @@ function panel({user,enabled,onChange}, initial) {
         onChange()
       })
     } else if (next==='profile') {
-      root.innerHTML = accountCard(user)
+      root.innerHTML = accountCard(user,held)
     } else {
       root.innerHTML = authFields(next)
       form.elements.email.value = email

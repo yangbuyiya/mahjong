@@ -13,6 +13,8 @@ import { WebSocket } from 'ws'
 
 const roots = process.argv.slice(2).map(path=>resolve(path))
 assert.equal(roots.length,2)
+const versions=await Promise.all(roots.map(async dir=>JSON.parse(await readFile(join(dir,'package.json'),'utf8')).version))
+assert.ok(['2.0.4→2.0.5','2.0.5→2.0.6'].includes(versions.join('→')))
 const [old,current] = await Promise.all(roots.map(dir=>import(pathToFileURL(join(dir,'server/index.js')))))
 const [{createHistory},{createRoomStore},{metricsStore}]=await Promise.all(
   ['account/history','persistence/room-store','admin/metrics-store'].map(
@@ -177,7 +179,7 @@ async function exercise(folder) {
     await request('admin/setup/confirm',{},proof)
     const logged=await request('admin/login',{email,password})
     const overview=await request('admin/overview',undefined,logged)
-    assert.equal(overview.version,'2.0.4')
+    assert.equal(overview.version,versions[0])
     const detail=async session=>(await request('admin/players/detail?uid=2',undefined,session)).player
     await request('admin/players/ban',{uid:'2',version:(await detail(logged)).version,
       duration:'1',reason:'security',requestId:crypto.randomUUID()},logged)
@@ -204,7 +206,7 @@ async function exercise(folder) {
     const legacy=await mkdtemp(join(temp,'old-'))
     const legacyCopy=prepareRestore(folder,legacy)
     const prepared=new DatabaseSync(legacyCopy,{readOnly:true})
-    try {assert.ok(!prepared.prepare("SELECT 1 FROM sqlite_master WHERE name='admin_runtime_settings'").get())}
+    try {assert.equal(!!prepared.prepare("SELECT 1 FROM sqlite_master WHERE name='admin_runtime_settings'").get(),versions[0]!=='2.0.4')}
     finally {prepared.close()}
     let expected=1,backupId,failedId,policyVersion
     const backupDir=join(folder,'backups')
@@ -215,7 +217,19 @@ async function exercise(folder) {
       const session=await request('admin/login',{email,password})
       assert.equal(session.user.role,'super')
       const stats=await request('admin/overview',undefined,session)
-      assert.equal(stats.version,version===current?'2.0.5':'2.0.4')
+      assert.equal(stats.version,versions[Number(version===current)])
+      if (versions[1]==='2.0.6') {
+        const release=await fetch(url+'/release.json')
+        if (version===old) assert.equal(release.status,404)
+        else {
+          const {version,revision}=await release.json()
+          assert.equal(version,versions[1])
+          assert.ok((await (await fetch(url+'/')).text()).includes('content="'+revision+'"'))
+          for (const path of ['/sw.js','/manifest.webmanifest','/vendor/three.module.js','/vendor/qrcode.js']) {
+            assert.equal((await fetch(url+path)).status,200,path)
+          }
+        }
+      }
       assert.equal(stats.startedAt,overview.startedAt)
       assert.equal(stats.totalGames,expected)
       const audit=await request('admin/audit?action=confirm',undefined,session)
@@ -376,6 +390,6 @@ async function exercise(folder) {
 try {
   for(const folder of ['volume/_data','majinag/data']){
     await exercise(join(temp,folder,'account'))
-    console.log('✓',folder,'2.0.4 → 2.0.5，原维护周期、禁用开关、游客模式、审计、回退与再升级、公告与备份检查通过')
+    console.log('✓',folder,versions.join(' → '),'原维护周期、禁用开关、游客模式、审计、回退与再升级、公告与备份检查通过')
   }
 } finally {await rm(temp,{recursive:true,force:true})}

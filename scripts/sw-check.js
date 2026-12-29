@@ -2,7 +2,7 @@
 // 覆盖：局域网 HTTP 与注册失败仍在线、未知路径不返回首页、带房号导航只缓存
 // 公开首页、部分音频/异常响应/重定向不污染缓存、?retry= 强制在线、业务路径
 // 不入缓存、后台响应头不变、离线启动有提示无假在线、联网恢复只重连一次。
-// 配额耗尽路径由 sw.js 内 cache.put(...).catch(() => {}) 结构保证，不在此实测。
+// 在工作线程中模拟配额耗尽，核对缓存失败不影响网络响应。
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { networkInterfaces } from 'node:os'
@@ -151,6 +151,27 @@ try {
     const page = await context.newPage()
     page.on('pageerror', e => errors.push('完整性:' + e.message))
     await controlled(page, url)
+
+    // 不同发布的懒加载脚本不能混用，也不能把未知查询写入规范缓存键。
+    await context.route('**/vendor/qrcode.js',route=>route.fulfill({
+      status:200,headers:{'content-type':'text/javascript'},body:'throw Error("wrong release")'
+    }))
+    const vendor='/vendor/qrcode.js'
+    assert.equal(await page.evaluate(async path=>(await fetch(path)).status,vendor),503)
+    assert.ok(!(await cacheKeys(page)).includes(vendor))
+    await context.unroute('**/vendor/qrcode.js')
+    assert.equal(await page.evaluate(async path=>(await fetch(path+'?unknown=1')).status,vendor),200)
+    assert.ok(!(await cacheKeys(page)).includes(vendor))
+    const worker=context.serviceWorkers()[0]
+    await worker.evaluate(()=>{
+      self.savedPut=Cache.prototype.put
+      Cache.prototype.put=async()=>{throw new DOMException('quota','QuotaExceededError')}
+    })
+    assert.equal(await page.evaluate(async path=>(await fetch(path)).status,vendor),200)
+    assert.ok(!(await cacheKeys(page)).includes(vendor))
+    await worker.evaluate(()=>{Cache.prototype.put=self.savedPut})
+    assert.equal(await page.evaluate(async path=>(await fetch(path)).status,vendor),200)
+    assert.ok((await cacheKeys(page)).includes(vendor))
 
     // 部分音频（206）不入缓存，也不阻断取回
     await context.route('**/audio/practice/deal.mp3', route => route.fulfill({

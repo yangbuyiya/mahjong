@@ -107,10 +107,10 @@ body[data-skin=spring]:not([data-screen=game]) :is(.profile,.round) {
 body[data-skin=spring]:not([data-screen=game]) .round {
   width:2.05em;height:2.05em;font-size:max(16px,calc(32 * var(--u)))
 }
-body[data-skin=spring]:not([data-screen=game]) .tools button:not([data-do=sound]) {
+body[data-skin=spring]:not([data-screen=game]) .tools button:not([data-do=sound],[data-do=install]) {
   background:var(--art) var(--icon-x) 3.86% / 2974% auto
 }
-body[data-skin=spring]:not([data-screen=game]) .tools button:not([data-do=sound]) svg {visibility:hidden}
+body[data-skin=spring]:not([data-screen=game]) .tools button:not([data-do=sound],[data-do=install]) svg {visibility:hidden}
 body[data-skin=spring] [data-do=music] {--icon-x:75.92%}
 body[data-skin=spring] [data-do=voice] {--icon-x:84.68%}
 body[data-skin=spring] [data-do=settings] {--icon-x:89.12%}

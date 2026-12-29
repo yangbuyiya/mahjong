@@ -24,13 +24,13 @@ function fixture(t,variant='hongzhong',runtime) {
     service=new Rooms(timing,null,store,null,runtime)
     return service
   }
-  function join(uid,token,accountKey) {
+  function join(uid,token,accountKey,seatConfirm=true) {
     const ws=Object.assign(new EventEmitter(),{readyState:1,events:[],accountKey})
     ws.send=data=>ws.events.push(JSON.parse(data))
     ws.close=code=>{ws.readyState=3; ws.closed=code; ws.emit('close')}
     const send=(type,fields)=>ws.emit('message',JSON.stringify({type,...fields}))
     service.attach(ws,null,true,{uid,name:'同名'})
-    send('hello',{token})
+    send('hello',{seatConfirm,token})
     const welcome=ws.events[0]
     return {ws,send,welcome,token:welcome?.token,state:()=>ws.events.at(-1)}
   }
@@ -189,21 +189,88 @@ test('原房主未归且仍有其他真人时移交房主，独自准备回原�
   assert.equal(friend.state().series.members[0].total,-4)
 })
 
-test('换端写盘失败，两端都收到可重试错误，原端凭据可接回原座',t=>{
+test('确认交接时写盘失败转移回滚，两端断线重连，恢复后原端凭据接回原座',t=>{
   const {service,a,db,join,code}=fixture(t,'sichuan')
   service.accounts={auth:{valid:key=>key==='mobile'}}
   service.seats.login(1,'mobile')
+  const mobile=join(1,undefined,'mobile')
+  // 提示阶段不写盘：原端保持连接与控制权，待确认会话看不到手牌
+  assert.ok(mobile.welcome.seatHeld)
+  assert.equal(mobile.welcome.hand,undefined)
+  assert.equal(a.ws.closed,undefined)
   db.exec("CREATE TRIGGER broken BEFORE UPDATE ON game_seats BEGIN SELECT RAISE(ABORT,'test'); END")
   t.mock.method(console,'error',()=>{})
-  const mobile=join(1,undefined,'mobile')
-  assert.equal(a.ws.closed,1011)
+  mobile.send('takeover',{action:'confirm',id:mobile.welcome.seatOffer.id})
   assert.equal(mobile.ws.closed,1011)
-  assert.equal(mobile.welcome,undefined)
+  assert.equal(a.ws.closed,1011)
+  assert.equal(mobile.ws.events.some(m=>m.handoff),false)
   db.exec('DROP TRIGGER broken')
   t.mock.timers.tick(2000)
   const original=join(1,a.token)
   assert.equal(original.state().code,code)
   assert.deepEqual(original.state().game.hand,a.state().game.hand)
+})
+
+test('仅最近控制会话可在进程重开后无令牌回座，旧快照仍认原令牌',t=>{
+  const {service,a,join,restart,db,code}=fixture(t,'sichuan')
+  const auth={auth:{valid:()=>true}}
+  service.accounts=auth
+  const original=join(1,a.token,'device-a')
+  original.send('trustee',{code,round:1,enabled:true})
+  original.ws.close(1000)
+  const online=restart()
+  online.accounts=auth
+  assert.equal(join(1,original.token,'device-b').state().screen,'lobby')
+  assert.equal(join(undefined,original.token).state().screen,'lobby')
+  const resumed=join(1,undefined,'device-a')
+  assert.equal(resumed.state().code,code)
+  assert.equal(resumed.state().players[0].trustee,true)
+  assert.notEqual(resumed.token,original.token)
+  assert.doesNotMatch(JSON.stringify(resumed.state()),/controller|device-a/)
+  db.exec("UPDATE game_seats SET seats=json_remove(seats,'$[0].controller')")
+  restart().accounts=auth
+  assert.equal(join(1,undefined,'device-a').state().screen,'lobby')
+  const legacy=join(1,resumed.token,'device-a')
+  assert.equal(legacy.state().code,code)
+  legacy.send('leave',{code,round:1,screen:'game'})
+  assert.equal(join(1,undefined,'device-a').state().screen,'lobby')
+})
+
+test('接管确认绑定连接、授权时限和局次，旧客户端、跨账号、重放均无效',t=>{
+  const {service,a,room,join}=fixture(t,'sichuan')
+  service.accounts={auth:{valid:()=>true}}
+  service.seats.login(1,'legacy')
+  const legacy=join(1,undefined,'legacy',false)
+  assert.equal(legacy.welcome.seatOffer,undefined)
+  legacy.send('takeover',{action:'request'})
+  assert.equal(legacy.state().type,'error')
+  const mobile=join(1,undefined,'mobile')
+  const other=join(2,undefined,'other')
+  const request=()=>{
+    mobile.send('takeover',{action:'request'})
+    assert.equal(mobile.state().type,'seatOffer')
+    return {action:'confirm',id:mobile.state().id}
+  }
+  const expired=request()
+  t.mock.timers.tick(60001)
+  mobile.send('takeover',expired)
+  assert.match(mobile.state().message,/过期/)
+  const stale=request()
+  room.round++
+  mobile.send('takeover',stale)
+  assert.match(mobile.state().message,/过期/)
+  room.round--
+  const valid=request()
+  other.send('takeover',valid)
+  assert.equal(other.state().type,'error')
+  assert.equal(a.ws.closed,undefined)
+  assert.equal(mobile.ws.events.some(m=>m.game),false)
+  mobile.send('takeover',valid)
+  assert.equal(a.ws.closed,4002)
+  assert.deepEqual(mobile.state().game.hand,a.state().game.hand)
+  mobile.send('takeover',valid)
+  assert.equal(mobile.state().type,'error')
+  assert.equal(mobile.ws.events.filter(m=>m.handoff).length,1)
 })
 
 test('写入故障不发送未提交的局面，恢复后可从最后一次提交继续',t=>{

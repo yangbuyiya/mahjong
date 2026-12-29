@@ -70,7 +70,7 @@ async function setup(t,{voice={},accounts=false,timings,persistent=false}={}) {
   async function game(cookie,token) {
     const user=await connect('',cookie)
     const {send,wait}=user
-    send('hello',{name:'同名',token})
+    send('hello',{seatConfirm:true,name:'同名',token})
     const welcome=await wait('welcome')
     await wait('state')
     const state=()=>user.seen.findLast(m=>m.type==='state')
@@ -321,7 +321,11 @@ test('实时复核账号和座位，换端、同页刷新和退出后其他通�
 
   const updated=await app.account('login')
   const mobile=await app.game(updated)
-  assert.equal(mobile.welcome.handoff,true)
+  // 新端登录只提示，主动确认后才接管，旧端语音随转移撤销
+  assert.equal(mobile.welcome.seatHeld,true)
+  mobile.send('takeover',{action:'confirm',id:mobile.welcome.seatOffer.id})
+  const takeoverWelcome=await mobile.wait('welcome', m=>m.handoff===true)
+  await mobile.wait('state')   // 确认换端后的桌面广播已送达
   assert.equal(await old.closed,4002)
   assert.equal(await a.closed,4403)
   const removed=await b.wait('members')
@@ -333,7 +337,7 @@ test('实时复核账号和座位，换端、同页刷新和退出后其他通�
   const c=await app.participate(mobile)
   assert.notEqual(a.id,c.id)
   assert.equal(c.joined.members.find(m=>m.id===c.id).mic,false)
-  const refreshed=await app.game(updated,mobile.welcome.token)
+  const refreshed=await app.game(updated,takeoverWelcome.token)
   assert.equal(await mobile.closed,4001)
   assert.equal(await c.closed,4403)
   const d=await app.participate(refreshed)
@@ -342,7 +346,7 @@ test('实时复核账号和座位，换端、同页刷新和退出后其他通�
   assert.equal(await refreshed.closed,4003)
   assert.equal(await d.closed,4403)
   assert.deepEqual((await b.renew()).members.map(m=>m.id),[b.id])
-  const observer=await app.game(updated,refreshed.welcome.token)
+  const observer=await app.game(updated,takeoverWelcome.token)
   assert.equal(observer.state().screen,'lobby')
   assert.ok((await observer.ticket()).error)
 })
@@ -426,9 +430,13 @@ test('两账号两游客：真实邀请、换端、结算续局、备份与散�
   x.send('ice',{to:y.id,gen:1,candidate:{candidate:'candidate:1 1 udp 1 192.0.2.85 5555 typ host'}})
   await y.wait('ice')
   const phone=await app.game(await app.account('login',email))
+  // 新端登录只提示，主动确认后接管并撤销旧端语音
+  assert.equal(phone.welcome.seatHeld,true)
+  phone.send('takeover',{action:'confirm',id:phone.welcome.seatOffer.id})
+  await phone.wait('welcome', m=>m.handoff===true)
+  await phone.wait('state')
   assert.equal(await guest.closed,4002)
   assert.equal(await d.closed,4403)
-  assert.equal(phone.welcome.handoff,true)
   const mobile=await app.participate(phone)
   const members=(await a.renew()).members
   assert.ok(members.some(m=>m.id===mobile.id))

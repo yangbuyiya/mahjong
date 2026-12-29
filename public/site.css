@@ -134,6 +134,7 @@ body:has(#invitations:not([hidden])) #site-banners {visibility:hidden}
 #lobby .app-version{position:absolute;right:calc(10px + env(safe-area-inset-right));bottom:calc(8px + env(safe-area-inset-bottom));margin:0;font-size:12px;line-height:1.2;opacity:.55;pointer-events:none;letter-spacing:.02em}
 
 /* 首局后的添加到桌面轻提醒：不获取焦点，关闭后仅保留手动入口 */
+body:not([data-screen=lobby]) [data-do=install]{display:none}
 #install-hint{position:absolute;left:50%;bottom:calc(16px + env(safe-area-inset-bottom));transform:translateX(-50%);
   display:flex;align-items:center;gap:.7em;padding:.5em .55em .5em 1.1em;border-radius:999px;white-space:nowrap;
   font-size:13px;color:#3d2c14;border:1px solid #c8944f;box-shadow:0 4px 15px #52271428,inset 0 0 0 3px #fff7de;
