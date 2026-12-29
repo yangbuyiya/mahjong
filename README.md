@@ -19,6 +19,9 @@
   <a href="docs/deployment.md">公网部署</a>
 </p>
 
+> **v2.0.6 开发版 · PWA 桌面应用**<br>
+> 在大厅点[添加到桌面](docs/getting-started.md#添加到桌面)，以后可从图标直接进入。仍可从浏览器和邀请链接开玩，对局需要联网。大厅角落显示运行版本，空闲时自动更新。换设备接管正在进行的牌局需要确认。参阅[升级和回退说明](docs/deployment-2.0.6.md)。
+
 > **2026 年 12 月 23 日更新 · v1.9.4 至 v2.0.5**<br>
 > 牌友可以在结算页互加好友，下次开桌直接邀请。好友房新增[四人实时语音](#好友与语音)。站点管理员可以在[运营管理中心](#运营管理中心)查看在线人数、处理异常牌桌、核对战绩、管理备份与邮件，还能发布全服公告、安排停服维护。
 
@@ -99,7 +102,7 @@
 
 ## 快速开始
 
-安装 **Node.js 22.13 或更高版本**。下载[主分支源码](https://github.com/yangbuyiya/mahjong/archive/refs/heads/main.zip)并解压。如需体验其他分支，在 GitHub 切换到该分支后点「Code → Download ZIP」。Windows 用户可以直接双击 [`start.cmd`](start.cmd)。也可以在项目根目录运行以下命令。
+安装 **Node.js 22.13 或更高版本**。本地测试 v2.0.6 请使用当前开发分支 `add-pwa-desktop-app` 的工作区。使用已合并版本可下载[主分支源码](https://github.com/yangbuyiya/mahjong/archive/refs/heads/main.zip)并解压。如需体验其他分支，在 GitHub 切换到该分支后点「Code → Download ZIP」。Windows 用户可以直接双击 [`start.cmd`](start.cmd)。也可以在项目根目录运行以下命令。
 
 ```sh
 npm ci
@@ -120,7 +123,7 @@ npm start
 
 - **玩家指南**　[开房与重连](docs/getting-started.md) · [玩法与计分](docs/rules.md) · [语音与互动](docs/table-interactions.md)
 - **部署与维护**　[Docker 离线部署](deploy/README.md) · [Nginx](docs/deployment.md) · [Caddy](docs/deployment-caddy.md) · [数据迁移](docs/deployment.md#将现有命名卷迁到主机目录) · [备份和恢复](docs/deployment.md#备份和恢复)
-- **版本升级**　[v2.0.0 语音与中转](docs/deployment-voice.md) · [v2.0.1 运营概览与授权](docs/deployment-2.0.1.md) · [v2.0.2 玩家、房间与战绩](docs/deployment-2.0.2.md) · [v2.0.3 数据库与邮件](docs/deployment-2.0.3.md) · [v2.0.4 全服公告与维护](docs/deployment-2.0.4.md) · [v2.0.5 系统监控、语音与设置](docs/deployment-2.0.5.md)
+- **版本升级**　[v2.0.0 语音与中转](docs/deployment-voice.md) · [v2.0.1 运营概览与授权](docs/deployment-2.0.1.md) · [v2.0.2 玩家、房间与战绩](docs/deployment-2.0.2.md) · [v2.0.3 数据库与邮件](docs/deployment-2.0.3.md) · [v2.0.4 全服公告与维护](docs/deployment-2.0.4.md) · [v2.0.5 系统监控、语音与设置](docs/deployment-2.0.5.md) · [v2.0.6 桌面应用](docs/deployment-2.0.6.md)
 - **开发与验证**　[通信协议](docs/protocol.md) · [按需加载](docs/loading-performance.md) · [测试与验收](docs/verification.md) · [路线图](docs/roadmap.md)
 
 项目代码采用 [MIT 许可](LICENSE)。[美术与音乐](docs/art.md)及[第三方音频](public/audio/credits.html)的来源和许可另有说明。
