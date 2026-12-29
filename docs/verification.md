@@ -2,6 +2,44 @@
 
 Windows 上使用 Node.js 26.13.0、Chrome 和独立 WebSocket 会话验证。可由项目根目录执行 `npm test` 及 `npm run test:browser -- --screenshots` 复测。脚本用临时端口，浏览器验收需要 Chrome。
 
+## 2.0.6 PWA 桌面应用
+
+2026-12-25 在 Windows、Node.js 26.13.0 上验证开发分支。使用临时账号、数据库和本机端口，未操作线上站点。详见[任务清单](../openspec/changes/add-pwa-desktop-app/tasks.md)和[升级与回退](deployment-2.0.6.md)。
+
+### 本机通过
+
+| 命令 | 结果 |
+| --- | --- |
+| `npm test -- --test-concurrency=3` | 358 项全部通过，未跳过。包括旧存档、原座凭据、一次性接管、回滚、撤权、好友、维护、后台隔离和语音资格 |
+| `npm run build:admin`、`npm run test:admin` | 类型检查和构建通过。用独立游戏登录与后台登录核对接管、权限、维护和备份 |
+| `npm run test:browser`、`node scripts/loading-check.js`、`npm run test:series` | 四端联机、两地区、刷新、横竖屏、按需加载、扫码预填、续局和战报通过 |
+| `npm run test:account`、`npm run test:friends`、`npm run test:handoff` | 注册、退出、邀请、原端丢失标签令牌、游客隔离、双向取消与主动接管、原端掉线和刷新不反抢通过 |
+| `npm run test:boot`、`node scripts/site-player-check.js` | 首次连接、慢连接、无心跳响应、重复唤醒、迟到消息、维护重连及邀请不重发通过 |
+| `npm run test:voice-chat` | 两套皮肤下通话按钮、模拟音源、停话、短断只听、换端停麦、手动重入与禁止自动直连降级通过 |
+| `npm run test:install`、`npm run test:window` | 安装事件、取消、首局提醒、窗口竞争、安装模式、横竖屏、方向锁失败与全屏切换通过 |
+| `npm run test:sw`、`npm run test:update` | 禁用存储、断网、配额写入异常、错误脚本、缓存隔离、同一浏览器两窗口协调、损坏发布、降版、代理错误页和旧站回退通过 |
+| `openspec validate add-pwa-desktop-app --strict --no-interactive`、`openspec validate --all --strict --no-interactive` | 当前变更有效，全库 32 项通过 |
+
+### 安装包和跨版本演练
+
+- `.\deploy\pack.cmd --offline` 生成 `release/mahjong-2.0.6-amd64.run`。最终文件的 SHA-256 为 `51ef00671acc80940e3fdad253a93c809c09b47710ae773931ee952224c05817`，与同名校验文件一致。Git Bash 执行 `bash release/mahjong-2.0.6-amd64.run --check`，采集组件和 Linux amd64 镜像校验均通过。
+- `bash scripts/test-offline.sh release/mahjong-2.0.6-amd64.run` 单包 38 项通过。追加 `release/mahjong-2.0.5-amd64.run` 作为第二个参数，命名卷和绑定目录各三次模拟切换通过。`bash scripts/test-monitor.sh` 的模拟安装、计量和卸载通过。上述安装器回归使用模拟 Docker 和临时系统路径，执行于本轮首次打包后。补充资源校验并重新打包后再次核对最终镜像内容、源码字节和版本。
+- 从两版安装包分别取出应用层，在临时目录运行 `node scripts/admin-upgrade-check.js old/app current/app`。两种目录布局均完成 2.0.5 → 2.0.6 → 同版本 → 2.0.5 → 2.0.6。原账号、战绩、开关、维护周期、审计、备份和隔离恢复通过。
+- 本机 HTTPS 测试使用临时证书及单独的 Chrome 测试配置。复制新版应用到第三个临时目录，只修改副本的 `public/style.css`，保留包版本。运行 `node scripts/pwa-upgrade-check.js local.key local.crt old/app current/app patched/app`。在同一来源切换应用，确认大厅显示 v2.0.6，同版内容变更自动切换，回退旧版后解除控制并清理专属缓存，再次升级可用。全程未手动清缓存。
+- 已核对 Dockerfile、构建上下文和运行依赖。Dockerfile 新增最终文件检查，在解出的离线应用层上运行同一检查，129 个玩家资源和 2 个后台入口引用均通过。直接通过 Docker 构建的镜像仍待复核。
+
+### 发现的问题和复测
+
+- 首轮接管测试误用单页浏览器上下文，旧连接测试又受初始化顺序影响。修正测试环境后双向交接、原端掉线和迟到消息均通过。
+- 320 像素候场界面曾挤压音乐按钮。将安装入口限定在大厅后，两套皮肤通过。公告模拟连接补上心跳响应后，减动和轮播通过。冷启动曾重复请求标志图，增加预加载后复测通过。
+- Service Worker 接口受限曾阻断大厅，捕获读取异常后在线降级通过。更新测试改用共享缓存的窗口，在进入对局后发布变更。初版回退模拟会重新注册工作线程，模拟整页响应又触发 Chrome 本地网络访问限制。改为保留真实导航、只模拟旧服务缺少注册入口，另用两版真实应用层复核。
+- 普通配置触发原生安装事件时，等待网页说明弹窗会超时。改为独立检查系统安装事件和浏览器菜单说明两条路径。
+
+### 实测与待验收
+
+- Windows 上 Chrome 159.0.8154.113 和 Edge 159.0.4402.78 的临时普通配置均能解析清单，安装资格检查无错误并触发原生安装事件。隐私配置显示不支持安装，手动入口仍提供说明。鼠标、模拟触控和页面缩放检查覆盖 1366×768、1024×768（125%）、768×1024、1024×600、320×568。
+- 本机没有可用的 Docker 引擎。未验证真实容器替换、线上反向代理和实际挂载。HTTPS 演练使用本机 Node 服务切换。未执行系统级安装，独立应用窗口、Android、iPhone、微信、平板、macOS 和 Linux 仍待实机验证。模拟视口、音源和浏览器事件不能验证真实来电、锁屏、进程清理、异网或 Coturn 中转。
+
 ## 2.0.5 系统监控、语音管理与系统设置
 
 **2026-12-24 · CentOS 7 安装器兼容修复**　服务器 Bash 4.2.46 会把命令替换中带引号的 here-doc 里的三处反斜杠续行合并。首包整文件摘要一致，仍误报采集组件校验失败。将原文移到独立函数后，游戏镜像和采集组件的字节均未变动。服务器反馈兼容包与本地修复包 SHA-256 一致（`6651bbe6616d2644d7c4d7a19d08bfe64075643f03555c173d39c1b3ae970f79`），`--check` 两项均通过。本机 `scripts/test-monitor.sh` 加入续行回归和单字节损坏拒绝检查。本次实机仅验证安装包，尚未验证安装、服务启停或通话。

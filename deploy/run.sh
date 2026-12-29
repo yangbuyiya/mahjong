@@ -17,7 +17,7 @@ for arg in "$@"; do
       tag=$arg ;;
   esac
 done
-tag=${tag:-${IMAGE_TAG:-2.0.5}}
+tag=${tag:-${IMAGE_TAG:-2.0.6}}
 image=${IMAGE_NAME:-mahjong}:$tag
 if (( !local_image )); then
   image=${ALIYUN_REGISTRY:-registry.cn-hangzhou.aliyuncs.com}/${NAMESPACE:-yby6}/$image

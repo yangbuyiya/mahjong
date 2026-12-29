@@ -4,7 +4,7 @@
 
 ## 后续开发顺序
 
-以下 5 个版本均待立项。v2.0.6 正在讨论需求。
+v2.0.6 已进入集成验收，尚未上线。其后 4 个版本待立项。
 
 | 计划版本 | 功能 | 交付范围 |
 | --- | --- | --- |
@@ -16,7 +16,6 @@
 
 ### 立项时需要明确的细节
 
-- **PWA 桌面应用**　讨论添加到桌面的入口、图标启动时如何处理未结束的牌局与邀请链接，以及断网和版本更新时的提示。分别在 Android 和 iOS 实机核对桌面启动、更新和重新连接。
 - **战绩口径**　沿用[正分胜率](admin-players.md)口径。现有[个人战绩](../server/account/history.js)能统计正分和自摸，未完整记录点炮者。缺少依据的点炮和成就从开始采集后计算，标明起始时间。
 - **玩家反馈**　确定游客能否提交、处理结果是否回传玩家。
 - **装扮与机器人**　复用[外观切换](../public/skin.js)和[电脑决策](../server/game.js)。装扮只影响显示。立项时区分练习、好友房补电脑和掉线托管的难度规则。
@@ -28,6 +27,15 @@
 ## 已部署与待验收
 
 OpenSpec 中 v2.0.0 至 v2.0.5 共剩 9 项真实环境验收，其中管理后台五期 3 项。
+
+### v2.0.6 PWA 桌面应用
+
+[OpenSpec 开发任务](../openspec/changes/add-pwa-desktop-app/tasks.md)覆盖桌面入口、启动与邀请、大厅版本、资源更新、断线恢复和接管确认。对局仍需联网。见[玩家指南](getting-started.md#添加到桌面)、[升级与回退](deployment-2.0.6.md)和[本机验收](verification.md)。
+
+- [ ] 通过 Dockerfile 构建游戏镜像，复核应用清单、图标、工作线程、第三方模块和后台产物。离线包内容已核对。
+- [ ] 隔离 HTTPS 和真实 Docker 环境升级、同版替换、回退后再升级，核对原数据和旧窗口。
+- [ ] 在 Android 手机和 iPhone 验证安装、微信邀请、切网、锁屏、进程清理与接管。
+- [ ] 在 Android 平板、iPad 和 Windows、macOS、Linux 验证安装、独立窗口、触控与鼠标操作。
 
 ### v2.0.5 管理后台五期
 
@@ -74,13 +82,13 @@ OpenSpec 中 v2.0.0 至 v2.0.5 共剩 9 项真实环境验收，其中管理后�
 
 | 版本 | 已交付功能 | OpenSpec 任务 |
 | --- | --- | --- |
-| 1.7.0 | 查看听牌和未见张数、同牌高亮、倒计时提醒、逐笔结算 | [局中操作与结算](../openspec/changes/improve-table-play/tasks.md) |
-| 1.8.0 | 房主选局数和出牌时间，扫码入房，累计积分并保存趣味战报。各玩法计分沿用原规则 | [好友约局](../openspec/changes/add-friend-series/tasks.md) |
-| 1.9.0 | 邮箱注册与密码登录、邮箱验证码重置、跨设备个人战绩。游客仍可开玩 | [账号与战绩](../openspec/changes/add-account-history/tasks.md) |
-| 1.9.1 | 邮件自动选址、地址缓存与故障回退 | [自动选址](../openspec/changes/add-auto-smtp-address/tasks.md) |
-| 1.9.2 | 增加国内解析源，支持无缓存首次选址和独立巡检 | [首次选址修复](../openspec/changes/fix-smtp-cold-start/tasks.md) |
-| 1.9.3 | 三种模式恢复原局，跨设备登录自动接手，电脑为未回桌者临时代打 | [牌局恢复与跨端接管](../openspec/changes/add-game-persistence-and-device-handoff/tasks.md) |
-| 1.9.4 | 按编号或结算加好友，查看多端状态、设置免打扰，好友房普通成员也能邀请。邀请不占座，先到先坐，30 秒失效 | [好友与在线邀请](../openspec/changes/add-friends-and-room-invitations/tasks.md) |
+| 1.7.0 | 查看听牌和未见张数、同牌高亮、倒计时提醒、逐笔结算 | [局中操作与结算](../openspec/changes/archive/2026-12-24-improve-table-play/tasks.md) |
+| 1.8.0 | 房主选局数和出牌时间，扫码入房，累计积分并保存趣味战报。各玩法计分沿用原规则 | [好友约局](../openspec/changes/archive/2026-12-24-add-friend-series/tasks.md) |
+| 1.9.0 | 邮箱注册与密码登录、邮箱验证码重置、跨设备个人战绩。游客仍可开玩 | [账号与战绩](../openspec/changes/archive/2026-12-24-add-account-history/tasks.md) |
+| 1.9.1 | 邮件自动选址、地址缓存与故障回退 | [自动选址](../openspec/changes/archive/2026-12-24-add-auto-smtp-address/tasks.md) |
+| 1.9.2 | 增加国内解析源，支持无缓存首次选址和独立巡检 | [首次选址修复](../openspec/changes/archive/2026-12-24-fix-smtp-cold-start/tasks.md) |
+| 1.9.3 | 三种模式恢复原局，跨设备登录自动接手（v2.0.6 起活跃座位需确认），电脑为未回桌者临时代打 | [牌局恢复与跨端接管](../openspec/changes/archive/2026-12-24-add-game-persistence-and-device-handoff/tasks.md) |
+| 1.9.4 | 按编号或结算加好友，查看多端状态、设置免打扰，好友房普通成员也能邀请。邀请不占座，先到先坐，30 秒失效 | [好友与在线邀请](../openspec/changes/archive/2026-12-24-add-friends-and-room-invitations/tasks.md) |
 | 2.0.0 | 好友房四人语音，支持只听、自由麦和按住说话 | [好友房实时语音](../openspec/changes/add-friend-room-voice-chat/tasks.md) |
 | 2.0.1 | 后台独立登录、角色授权、操作日志和数据概览 | [管理后台一期](../openspec/changes/add-admin-console/tasks.md) |
 | 2.0.2 | 玩家、房间和战绩管理 | [管理后台二期](../openspec/changes/add-admin-game-operations/tasks.md) |
