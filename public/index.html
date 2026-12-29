@@ -8,6 +8,7 @@
   <meta name="app-revision" content="@@REVISION@@">
   <title>四川麻将 · 血战到底</title>
   <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48">
+  <link rel="preload" as="image" href="/art/logo.webp">
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="apple-touch-icon" href="/art/apple-touch-icon.png">
   <link rel="modulepreload" href="/app.js">
@@ -156,7 +157,7 @@
   </dialog>
   <aside id="notice" role="status"></aside>
   <aside id="invitations" aria-label="好友邀约" hidden></aside>
-  <div id="lost" hidden>连接已断开，正在重连…</div>
+  <div id="lost" role="status" hidden>连接已断开，正在重连… <button type="button" id="retry-now">立即重试</button></div>
   <script>
     // The lobby corner shows the version shipped with this very page, never a
     // remote value: a deployed but not yet switched release must not change it.

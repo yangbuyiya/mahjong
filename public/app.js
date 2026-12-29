@@ -7,7 +7,7 @@ import { soundSettings } from './sound-settings.js'
 import { syncSkin } from './skin.js'
 import { interact, hearInteraction, clearInteractions } from './interactions.js'
 import { agreement, canConfigure, configureSeries, inviteBox, loadQr, loadReport } from './series/room.js'
-import { releaseSeat, resumeNotice } from './handoff.js'
+import { releaseSeat, resumeNotice, offerTakeover } from './handoff.js'
 import { createSocial } from './social.js'
 import { createSite, showFinalScore } from './site.js'
 import { openInstall, noteFinished, lobbyIdle, hideHint } from './install.js'
@@ -59,7 +59,7 @@ function syncVoiceChat() {
     document.body.append(retry)
   }).finally(()=>{ if (loading===voiceLoading) voiceLoading=null })
 }
-let user = null, enabled = false, reconnect
+let user = null, enabled = false, reconnect, seatHeld=false
 // 尽早读取本次导航中唯一合法的六位房号：只保留在该页内存，立即清除地址参数。
 // 邀请不写入启动地址、资源键或日志；非法或缺失参数按普通启动处理。
 let invitation = null
@@ -99,7 +99,7 @@ async function copyText(text) {
 }
 bootRetry?.addEventListener('click', () => {
   bootStatus.textContent = '正在连接…'
-  connect()
+  wake(true)
 })
 for (const [id, label] of [['boot-copy-link', '已复制邀请链接'], ['boot-copy-code', '已复制房号']]) {
   document.getElementById(id)?.addEventListener('click', async e => {
@@ -110,7 +110,10 @@ for (const [id, label] of [['boot-copy-link', '已复制邀请链接'], ['boot-c
 }
 // 联网恢复后自动重试；断网时如实显示连接状态。
 const weChat = /MicroMessenger/i.test(navigator.userAgent)
-window.addEventListener('online', () => { if (!ready) { bootStatus.textContent = '网络已恢复，正在重连…'; connect() } })
+$('#retry-now').addEventListener('click',()=>wake(true))
+window.addEventListener('online',()=>wake())
+window.addEventListener('pageshow',event=>{ if (event.persisted) wake() })
+document.addEventListener('visibilitychange',()=>{ if (!document.hidden) wake() })
 window.addEventListener('offline', () => showBoot('网络已断开，等待恢复…', { retry: false, guide: weChat }))
 
 // 牌桌优先横屏：仅在设备支持方向锁定时尝试，玩家可随时用系统手势退出。
@@ -216,18 +219,55 @@ function accountChanged() {
   socket?.close()
   connect()
 }
+// 唤醒只请求最新视图，绝不缓存或重发玩家的操作。心跳超时时即使 TCP
+// 仍显示 OPEN 也先让旧回调失效，按普通断线处理。
+let watchdog, wakeTimer, manual=false, stopped=false, connecting=false
+function wake(force=false) {
+  if (stopped) return
+  manual ||= force
+  if (wakeTimer) return
+  wakeTimer=setTimeout(()=>{
+    wakeTimer=null
+    const retryNow=manual
+    manual=false
+    if (ready) {
+      site.resync()
+      heartbeat(true)
+    } else if (!connecting || retryNow) connect()
+  },100)
+}
+function heartbeat(sync=false) {
+  if (!ready || (watchdog && !sync)) return
+  if (!watchdog) {
+    const ws=socket
+    ping=performance.now()
+    watchdog=setTimeout(()=>ws.fail(),8000)
+  }
+  send('ping',sync ? {sync:true} : {})
+}
 function connect() {
+  if (stopped) return
   clearTimeout(reconnect)
-  // 并发触发（断线退避循环、online 恢复、手动重试）时只保留最后一条：
-  // 旧连接立即关闭，其 onclose 命中代次守卫，不会再次排程重连。
+  clearTimeout(wakeTimer)
+  wakeTimer=null
+  manual=false
+  clearTimeout(watchdog)
+  connecting=true
+  ready=false
   socket?.close()
   site.disconnect()
-  let initialSnapshot=true, notice
+  let initialSnapshot=true, notice, offer
   const ws = socket = new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/ws')
+  ws.fail = () => {
+    if (ws!==socket) return
+    disconnected({code:1006})
+    ws.close()
+  }
+  watchdog=setTimeout(ws.fail,12000)
   socket.onopen = () => {
     if (ws!==socket) return
     ws.send(JSON.stringify({
-      type:'hello', token:sessionStorage.getItem('session'), name:localStorage.getItem('name') || nick,
+      type:'hello', seatConfirm:true, token:sessionStorage.getItem('session'), name:localStorage.getItem('name') || nick,
     }))
   }
   socket.onmessage = event => {
@@ -245,17 +285,30 @@ function connect() {
       }
       return
     }
+    if (message.type==='pong') {
+      clearTimeout(watchdog)
+      watchdog=null
+    }
     if (site.phase==='maintenance' && message.type!=='welcome') return
     switch (message.type) {
       case 'welcome':
         retry=500
+        connecting=false
         ready=true
+        clearTimeout(watchdog)
+        watchdog=null
+        heartbeat()
         $('#lost').hidden=true
         closeBoot()
         site.welcome(message.site)
         if (site.phase==='maintenance') break
         if (!message.site?.entries) voiceConfig = message.voiceChat
         notice = resumeNotice(message)
+        // 另一设备正在控制座位：只提示，接管须本人主动确认
+        seatHeld = !!message.seatHeld
+        offer = message.seatOffer
+        if (seatHeld) invitation = null
+        if (message.handoff) initialSnapshot=true
         if (user?.uid !== message.user?.uid) {
           $('#modal').close()
           $('#modal').replaceChildren()
@@ -268,8 +321,6 @@ function connect() {
         if (message.token) sessionStorage.setItem('session',message.token)
         $('#net').textContent = '已连接'
         $('#net').classList.add('online')
-        ping=performance.now()
-        send('ping')
         break
       case 'pong':
         $('#net').textContent='已连接 · '+Math.max(1,Math.round(performance.now()-ping))+' ms'
@@ -317,7 +368,12 @@ function connect() {
         if (state.screen!=='lobby' && state.game?.phase==='over') noteFinished()
         if (state.screen==='lobby') lobbyIdle(ready && site.phase==='open')
         else hideHint()
-        if (finalScore && state.screen==='lobby') showFinalScore(finalScore)
+        if (state.screen!=='lobby') seatHeld=false
+        if (offer && seatHeld) {
+          offerTakeover(send,offer)
+          offer=null
+        } else if (first && seatHeld) toast('其他设备正在打牌，可在「我的」中申请接管',5000)
+        else if (finalScore && state.screen==='lobby') showFinalScore(finalScore)
         else if (first && invitation && state.screen==='lobby' && site.phase==='open') {
           join(invitation)
           invitation = null   // 邀请只对本次主动打开有效，确认一次后不再重放
@@ -325,6 +381,9 @@ function connect() {
         finalScore=null
         first=false
         site.screen(state.game?.phase==='over'?'results':state.screen)
+        break
+      case 'seatOffer':
+        if (state?.screen==='lobby') offerTakeover(send,message)
         break
       case 'voiceTicket':
         voiceChat?.ticket(message)
@@ -342,8 +401,14 @@ function connect() {
         } else social.receive(message)
     }
   }
-  socket.onclose = e => {
+  socket.onclose = disconnected
+  function disconnected(e) {
     if (ws!==socket) return
+    socket=null
+    connecting=false
+    clearTimeout(watchdog)
+    watchdog=null
+    if ($('#modal[open] form[data-action=confirmSeat]')) $('#modal').close()
     voiceChat?.disconnect([4001,4002,4003].includes(e.code))
     social.reset()
     resetVoice()
@@ -362,6 +427,8 @@ function connect() {
       return
     }
     if (e.code===4001) {
+      stopped=true
+      clearTimeout(wakeTimer)
       closeBoot()
       sessionStorage.removeItem('session')
       $('#lost').innerHTML='该座位已在另一页面打开 <button onclick="location.reload()">重新进入大厅</button>'
@@ -505,6 +572,9 @@ document.addEventListener('click', async e=>{
   if (state?.game?.phase==='win' && !['exit','leave','close','voice','music','sound','full','trustee'].includes(action)) return
   if(action!=='sound') play()
   switch(action) {
+    case 'requestSeat':
+      $('#modal').close()
+      return send('takeover',{action:'request'})
     case 'friends': return site.defer(()=>social.open())
     case 'account': case 'history': {
       if (!ready) return toast('正在连接，请稍候')
@@ -514,7 +584,7 @@ document.addEventListener('click', async e=>{
           const panel = await loadAccount()
           if (active!==socket || !ready || state?.screen!=='lobby' || $('#modal').open) return
           const show = action==='account' ? panel.showAccount : panel.showHistory
-          show({user,enabled,onChange:accountChanged})
+          show({user,enabled,held:seatHeld,onChange:accountChanged})
         })
       } catch { toast('账号面板加载失败，请重试') }
       break
@@ -620,6 +690,7 @@ document.addEventListener('click', async e=>{
 $('#modal').addEventListener('submit', e=>{
   e.preventDefault()
   const form=e.target, info=Object.fromEntries(new FormData(form))
+  if (form.dataset.action==='confirmSeat') return
   if (form.dataset.action==='configureSeries') {
     if (canConfigure(state)) send('configureSeries',{
       code:state.code,round:state.round,length:Number(info.length),seconds:Number(info.seconds)
@@ -657,6 +728,6 @@ function updateClock(){
   if (delay) clock=setTimeout(updateClock,delay)
 }
 document.addEventListener('visibilitychange',updateClock)
-setInterval(()=>{ if(ready) {ping=performance.now(); send('ping')} },15000)
+setInterval(heartbeat,15000)
 document.addEventListener('click',resumeMusic)
 connect()

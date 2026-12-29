@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# 在项目根目录执行 bash scripts/test-offline.sh release/mahjong-2.0.5-amd64.run
+# 单包检查内容、安装器、配置和故障回退。双包检查不同挂载方式的跨版升级。
+# bash scripts/test-offline.sh release/mahjong-2.0.6-amd64.run
+# bash scripts/test-offline.sh release/mahjong-2.0.6-amd64.run release/mahjong-2.0.5-amd64.run
 set -euo pipefail
 
 if [[ $# -lt 1 || $# -gt 2 || ! -f $1 || ! ${1##*/} =~ ^mahjong-(.+)-(amd64|arm64)(-data)?\.run$ ]]; then
@@ -147,7 +149,7 @@ import hashlib, io, json, os, re, sys, tarfile
 with open(sys.argv[1], 'rb') as f:
     header = f.read(128 * 1024)
     start = header.index(b'\nMAHJONG_RUN_EOF\nexit 0\n') + len(b'\nMAHJONG_RUN_EOF\nexit 0\n')
-    if os.environ['TEST_IMAGE']=='mahjong:2.0.5':
+    if os.environ['TEST_IMAGE'] in ('mahjong:2.0.5','mahjong:2.0.6'):
         script = header.split(b"<<'MAHJONG_MONITOR_EOF'\n",1)[1].split(b"MAHJONG_MONITOR_EOF\n",1)[0]
         if hashlib.sha256(script).hexdigest().encode() not in header[:start] or b'http://127.0.0.1:9641/metrics' not in script:
             sys.exit('主机采集组件不完整')
@@ -158,6 +160,18 @@ with open(sys.argv[1], 'rb') as f:
         layer = json.load(archive.extractfile('manifest.json'))[0]['Layers'][-1]
         with tarfile.open(fileobj=io.BytesIO(archive.extractfile(layer).read())) as app:
             names = app.getnames()
+            if os.environ['TEST_IMAGE']=='mahjong:2.0.6':
+                manifest = json.load(app.extractfile('app/public/manifest.webmanifest'))
+                required = ['public/sw.js','public/updates.js','public/install.js','server/release.js',
+                            'public/handoff.js','public/app.js','public/index.html','public/admin/index.html',
+                            'node_modules/three/build/three.module.js','node_modules/three/build/three.core.js',
+                            'node_modules/three/examples/jsm/geometries/RoundedBoxGeometry.js',
+                            'node_modules/qrcode-generator/qrcode.js']
+                required.extend('public'+icon['src'] for icon in manifest['icons'])
+                for path in required:
+                    if 'app/'+path not in names or not app.getmember('app/'+path).size:
+                        sys.exit('缺少桌面应用资源或运行依赖 '+path)
+                print('通过：桌面应用清单、图标、工作线程、发布与第三方模块')
             if os.environ['TEST_IMAGE'] != 'mahjong:2.0.0':
                 index = 'app/public/admin/index.html'
                 if index not in names or 'app/server/admin/setup-code.js' not in names:
@@ -179,26 +193,26 @@ with open(sys.argv[1], 'rb') as f:
                 if (leaf.endswith(('.env','.csv')) or leaf == 'turnserver.conf' or '.sqlite' in leaf or
                         leaf.startswith(('.env','.local-config','smtp-address.json'))):
                     sys.exit('镜像不应含有私密文件')
-            if os.environ['TEST_IMAGE']=='mahjong:2.0.5':
+            if os.environ['TEST_IMAGE'] in ('mahjong:2.0.5','mahjong:2.0.6'):
                 for name in ('runtime', 'runtime-store', 'host-snapshot', 'monitor'):
                     if 'app/server/admin/'+name+'.js' not in names:
                         sys.exit('监控、语音或系统设置缺失 '+name)
                 if any(name.startswith('app/deploy/monitor') or name.endswith('/snapshot.json') for name in names):
                     sys.exit('采集器或主机样本不应进入游戏镜像')
-            if os.environ['TEST_IMAGE'] in ('mahjong:2.0.4','mahjong:2.0.5'):
+            if os.environ['TEST_IMAGE'] in ('mahjong:2.0.4','mahjong:2.0.5','mahjong:2.0.6'):
                 for module in ['site','admin/site-audit','admin/announcements','admin/service-mode']:
                     if 'app/server/'+module+'.js' not in names:
                         sys.exit('公告或维护模块缺失 '+module)
                 if b'siteUpdate' not in b' '.join(app.extractfile(path).read() for path in names
                         if path.startswith('app/public/') and not path.startswith('app/public/admin/') and path.endswith('.js')):
                     sys.exit('缺少游戏端公告或维护消息处理')
-            if os.environ['TEST_IMAGE'] in ('mahjong:2.0.3','mahjong:2.0.4','mahjong:2.0.5'):
+            if os.environ['TEST_IMAGE'] in ('mahjong:2.0.3','mahjong:2.0.4','mahjong:2.0.5','mahjong:2.0.6'):
                 for module in ['job-audit','database','database-worker','database-store','mail','mail-store']:
                     if 'app/server/admin/'+module+'.js' not in names:
                         sys.exit('维护模块缺失 '+module)
                 if any('/backups/' in name or name.endswith(('.eml','.tar.gz')) for name in names):
                     sys.exit('应用层发现备份或邮件文件')
-            if os.environ['TEST_IMAGE'] in ('mahjong:2.0.2','mahjong:2.0.3','mahjong:2.0.4','mahjong:2.0.5'):
+            if os.environ['TEST_IMAGE'] in ('mahjong:2.0.2','mahjong:2.0.3','mahjong:2.0.4','mahjong:2.0.5','mahjong:2.0.6'):
                 for module in ['operations','players','room-operations','games','games-index']:
                     if 'app/server/admin/'+module+'.js' not in names:
                         sys.exit('后台模块缺失 '+module)
@@ -254,7 +268,7 @@ check_case '损坏包无法通过校验' 失败 '' "$damaged" --check
 check_case '损坏包无法安装' 失败 '' "$damaged"
 
 # 只在脚本临时副本内改写固定目录和 stat 返回值，不读取开发机的系统配置。
-if [[ $TEST_IMAGE == mahjong:2.0.5 ]]; then
+if [[ $TEST_IMAGE == mahjong:2.0.5 || $TEST_IMAGE == mahjong:2.0.6 ]]; then
   {
     cat <<'MOCK'
 stat() {
@@ -283,7 +297,7 @@ MOCK
       if [[ $state == enabled ]]; then export TEST_MONITOR="$work/monitor"; fi
       MAHJONG_ACCOUNT_ENV="$work/explicit config.env" MAHJONG_VOICE_ENV="$work/explicit voice.env" \
         TEST_ENV_FILE="$work/explicit config.env" TEST_VOICE_FILE="$work/explicit voice.env" \
-        check_case "$mode 采集挂载 $state" 成功 "$sequence" "$work/monitor-run.sh" --local 2.0.5
+        check_case "$mode 采集挂载 $state" 成功 "$sequence" "$work/monitor-run.sh" --local "${TEST_IMAGE#mahjong:}"
     done
   done
   unset MAHJONG_PACKAGE_DIR TEST_MONITOR TEST_OLD_MOUNT TEST_BIND

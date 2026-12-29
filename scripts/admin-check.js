@@ -558,6 +558,7 @@ async function run() {
   assert.deepEqual(states.get(phone).game.hand,before.game.hand)
   const next=await page(1200,800)
   await game(next,owner,true)
+  await next.click('[data-takeover=yes]')
   await next.waitForSelector('#hand .tile')
   await phone.waitForSelector('body[data-screen=lobby]')
   assert.deepEqual(states.get(next).game.hand,before.game.hand)

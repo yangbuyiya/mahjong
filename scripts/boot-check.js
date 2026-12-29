@@ -21,13 +21,15 @@ async function mock(browser, { room = '', refuse = false, holdHello = false, cli
   const init = [`
     localStorage.voice = localStorage.sound = 'off'
     localStorage.name = '启动游客'
+    window.WebSocket=class extends WebSocket {
+      constructor(...args) { super(...args); window.firstSocket??=this }
+    }
   `]
   if (clipboard === 'absent') init.push(`Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true })`)
   if (clipboard === 'recording') init.push(`Object.defineProperty(navigator, 'clipboard', {
     value: { writeText: text => { window.copied = text; return Promise.resolve() } }, configurable: true
   })`)
   if (ua) init.push(`Object.defineProperty(navigator, 'userAgent', { get: () => ${JSON.stringify(ua)}, configurable: true })`)
-  await page.addInitScript(init.join('\n'))
   const f = { page, connections: 0, sent: [], seq: 0, release: null, joins: [] }
   await page.routeWebSocket(/\/ws$/, ws => {
     f.ws = ws
@@ -45,6 +47,7 @@ async function mock(browser, { room = '', refuse = false, holdHello = false, cli
         if (holdHello && f.connections === 1) return   // 一直不回：模拟慢连接
         answer()
       }
+      if (msg.type === 'ping' && !f.silent) f.send({type:'pong'})
       if (msg.type === 'siteSync') f.send(update(++f.seq))
       if (msg.type === 'join') {
         f.joins.push(msg.code)
@@ -53,6 +56,7 @@ async function mock(browser, { room = '', refuse = false, holdHello = false, cli
       }
     })
   })
+  await page.addInitScript(init.join('\n'))
   await page.goto(url + room)
   return f
 }
@@ -92,6 +96,32 @@ try {
   assert.equal(await quick.page.locator('#modal form[data-action="join"]').count(), 0, '断线重连不重放邀请')
   await quick.page.close()
 
+  // TCP 假在线。前台信号合并为一次同步，心跳失败后手动重试与联网合并。
+  const half = await mock(browser)
+  await lobby(half)
+  await half.page.waitForFunction(()=>document.querySelector('#net').textContent.includes('ms'))
+  half.silent=true
+  await half.page.evaluate(()=>{
+    for (let i=0;i<4;i++) {
+      window.dispatchEvent(new Event('online'))
+      document.dispatchEvent(new Event('visibilitychange'))
+    }
+  })
+  await half.page.waitForSelector('#lost:not([hidden])')
+  assert.equal(half.sent.filter(m=>m.type==='ping' && m.sync).length,1)
+  half.silent=false
+  await half.page.evaluate(()=>{
+    for (let i=0;i<4;i++) {
+      document.querySelector('#retry-now').click()
+      window.dispatchEvent(new Event('online'))
+    }
+  })
+  await half.page.waitForSelector('#net.online')
+  await half.page.waitForTimeout(650)
+  assert.equal(half.connections,2)
+  assert.equal(await half.page.isVisible('#lost'),false)
+  await half.page.close()
+
   // —— 重复参数取第一个；缺失或非法参数按普通启动 ——
   const dup = await mock(browser, { room: '?room=123456&room=654321' })
   await lobby(dup)
@@ -113,6 +143,10 @@ try {
   await slow.page.tap('#boot-retry')
   await lobby(slow)
   await bootGone(slow)
+  await slow.page.evaluate(()=>window.firstSocket.onmessage({data:JSON.stringify({
+    type:'welcome',token:'expired',site:{mode:{phase:'maintenance'}}
+  })}))
+  assert.equal(await slow.page.evaluate(()=>sessionStorage.session),'boot-session')
   assert.ok(slow.connections > before, '重试建立了新连接')
   assert.equal(await slow.page.inputValue('#code'), '654321', '重连后邀请仍有效且只预填一次')
   // 前台切换不重播启动画面

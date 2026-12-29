@@ -87,7 +87,7 @@ async function setup(t,timings={bot:60000,exchange:60000,turn:60000}) {
       assert.equal(reply[0].ok,ok,reply[0].message)
       return reply[0]
     }
-    await flush('hello',{name:'同名牌友',uid:1,token})
+    await flush('hello',{seatConfirm:true,name:'同名牌友',uid:1,token})
     return {flush,until,friend,closed,events,last,token:last('welcome').token,
       close:()=>{ws.close();return closed}, send,
       state:()=>last('state'), social:()=>last('friends'), invites:()=>last('invitations').items}
@@ -185,6 +185,11 @@ test('跨设备切换只显示一个状态，游戏内不重复推送，注销�
   await status('游戏中')
   const login = await app.login(a.email)
   const phone = await app.connect(login.cookie)
+  // 新登录只提示，须主动确认才接管
+  assert.equal(phone.last('welcome').seatHeld,true)
+  phone.send('takeover',{action:'confirm',id:phone.last('welcome').seatOffer.id})
+  const takeoverWelcome = (await phone.until(m=>m.type==='welcome' && m.handoff===true)).at(-1)
+  await phone.flush()   // 读入换端后的桌面广播
   assert.equal(await a.closed,4002)
   const pc = await app.connect(a.cookie,a.token)
   assert.equal(pc.state().screen,'lobby')
@@ -207,7 +212,7 @@ test('跨设备切换只显示一个状态，游戏内不重复推送，注销�
   // callback relative to messages arriving on a different socket.
   await b.until(m=>m.type==='friends' && m.friends[0]?.status==='离线')
   await status('离线')
-  const back = await app.connect(login.cookie,phone.token)
+  const back = await app.connect(login.cookie,takeoverWelcome.token)
   await status('游戏中')
   await back.flush('leave',{code,round,screen:'game'})
   await status('在线')

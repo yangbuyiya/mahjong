@@ -92,7 +92,7 @@ async function setup(t) {
 
   async function open(user,token) {
     const client = await connect(user)
-    client.send('hello',{name:'同名',token})
+    client.send('hello',{seatConfirm:true,name:'同名',token})
     const welcome = await client.wait('welcome')
     const initial = await client.wait('state')
     return {...client,welcome,initial}
@@ -213,11 +213,13 @@ test('双端强退与正在通话的好友桌，写审计失败保留连接，�
   assert.ok(offline.reserved && offline.inGame)
   assert.equal((await read('?status=offline&uid=2')).total,1)
   assert.equal((await call('me')).user.uid,1)
+  // 原端已退出，新登录可以接回离线座位。
   const back = await open(await game(2))
-  assert.ok(back.welcome.handoff)
-  assert.equal(back.initial.players[0].name,'同名')
-  assert.equal(back.initial.deadline,state.deadline)
-  assert.equal(back.initial.code,code)
+  const resumed = back.initial
+  assert.equal(resumed.screen,'game')
+  assert.equal(resumed.players[0].name,'同名')
+  assert.equal(resumed.deadline,state.deadline)
+  assert.equal(resumed.code,code)
   await change('ban',limit)
   assert.equal((await back.wait('playerNotice')).status,'pending')
   const pending = await detail()
@@ -225,10 +227,15 @@ test('双端强退与正在通话的好友桌，写审计失败保留连接，�
   assert.equal(pending.ban.startsAt,null)
   assert.equal((await read('?ban=pending')).total,1)
   const another = await open(await game(2))
-  assert.equal(await back.closed,4002)
-  assert.equal(another.initial.code,code)
-  assert.equal(another.initial.deadline,state.deadline)
+  assert.equal(another.welcome.seatHeld,true)
+  // 封禁待生效的提示在连接时即送达，确认接管后资格保持
   assert.equal((await another.wait('playerNotice')).status,'pending')
+  another.send('takeover',{action:'confirm',id:another.welcome.seatOffer.id})
+  await another.wait('welcome', m=>m.handoff===true)
+  assert.equal(await back.closed,4002)
+  const retable = await another.wait('state', s=>s.screen==='game')
+  assert.equal(retable.code,code)
+  assert.equal(retable.deadline,state.deadline)
   another.send('voiceTicket',{request:'r2',code,round})
   assert.ok((await another.wait('voiceTicket')).ticket)
   await change('unban',{banId:String(pending.ban.id),reason:'appeal'})

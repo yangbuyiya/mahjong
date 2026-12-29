@@ -237,6 +237,7 @@ async function finish(all,check) {
   await hide(c)
   const before=states.get(a)
   const phone=await open(0,844,390,'alpha',true)
+  await phone.click('[data-takeover=yes]')
   await phone.waitForSelector('#hand .tile')
   await a.waitForSelector('body[data-screen=lobby]')
   assert.equal(states.get(phone).deadline,before.deadline)

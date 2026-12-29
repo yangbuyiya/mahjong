@@ -203,6 +203,7 @@ export class Rooms {
         const name = playerName(msg.name) || '牌友' + randomInt(1000, 10000)
         // A displaced device may still hold a valid login cookie. Give it a
         // restricted lobby so it can sign out without a reconnect loop.
+        ws.canConfirm = msg.seatConfirm === true
         const seat = this.seats.attach(ws,user,msg.token,name,limit==='departed')
         p = seat.player
         if (user && !p.room && !this.queueOf(p)) {
@@ -218,6 +219,8 @@ export class Rooms {
           send(ws, {type:'welcome',token:seat.token,lanUrl,...this.site?.welcome(ws),
             ...(ws.voiceEligible && this.voice.enabled() && {voiceChat:this.voice.capability}),
             ...(seat.handoff && {handoff:true}), ...(seat.restored && {restored:true}),
+            ...(seat.pending && {seatHeld:true}),
+            ...(seat.offer && {seatOffer:seat.offer}),
             ...(enabled && {accounts:true,user:user ?? null})})
         }
         if (p.room) {
@@ -233,11 +236,50 @@ export class Rooms {
           this.state(p)
         }
         if (!this.failed) {
+          if (seat.pending && !ws.canConfirm) send(ws,{type:'siteNotice',message:'其他设备正在打牌，请更新页面后再接管'})
           if (limit) this.moderation.notice(ws,'pending')
           this.friends?.connect(p)
           this.onMetricsJoin?.(p)
         }
       } else if (p.ws === ws) {
+        if (msg?.type === 'takeover') {
+          if (msg.action==='cancel') {
+            if (ws.seatOffer?.id===msg.id) delete ws.seatOffer
+            return
+          }
+          if (limit==='departed' || this.queueOf(p) || p.room || !ws.canConfirm || !ws.accountKey)
+            return error(ws,'当前无法接管该座位')
+          if (msg.action==='request') {
+            const offer = this.seats.offer(p)
+            if (!offer) return error(ws,'原座位已失效')
+            return send(ws,{type:'seatOffer',...offer})
+          }
+          const owner = msg.action==='confirm' && this.seats.verify(p,msg.id)
+          if (!owner || this.rooms.get(owner.room.code)!==owner.room)
+            return error(ws,'接管请求已过期或座位已变化，请重新申请')
+          const old = owner.ws, pending = p
+          const token = this.seats.transfer(owner,pending,ws)
+          p = owner
+          this.refresh(owner.room, () => {
+            // Only a committed snapshot can revoke the previous connection.
+            this.voice?.revoke(old)
+            if (old) this.monitor?.mark(old,'normal')
+            old?.close(4002,'session resumed')
+            if (ws.voiceEligible) ws.initialVoiceVersion=this.runtime?.voice().version
+            send(ws,{type:'welcome',token,lanUrl,...this.site?.welcome(ws),
+              ...(ws.voiceEligible && this.voice.enabled() && {voiceChat:this.voice.capability}),
+              handoff:true,accounts:true,user})
+          })
+          if (this.failed) {
+            if (old) this.monitor?.mark(old,'storage')
+            old?.close(1011,'storage unavailable')
+          } else {
+            this.friends?.presence.disconnect(pending)
+            this.friends?.connect(owner)
+            this.onMetricsJoin?.(owner)
+          }
+          return
+        }
         if (limit && (!p.room || limit==='departed') && msg?.type!=='ping') {
           return error(ws,'账号即将封禁，不能进入新牌局')
         }
@@ -250,6 +292,7 @@ export class Rooms {
     })
     ws.on('close', () => {
       clearTimeout(helloTimeout)
+      delete ws.seatOffer
       this.voice?.revoke(ws)
       // A refreshed page can take over before the previous socket closes.
       if (this.failed || !p || p.ws !== ws || this.sessions.get(p.tokenHash)!==p) return
@@ -304,6 +347,7 @@ export class Rooms {
         if (this.friends) return this.friends.command(p,msg)
         return send(ws,{type:'friendResult',action:msg.action,ok:false,message:'请先登录'})
       case 'ping':
+        if (msg.sync===true) this.state(p)
         return send(ws, { type: 'pong' })
       case 'cancel':
         if (!this.dequeue(p)) return error(ws, '当前不在匹配队列')
@@ -374,7 +418,7 @@ export class Rooms {
     if (p.room || this.queueOf(p)) return '请先离开当前牌桌或取消匹配'
     if (!p.uid || !checkAccount) return
     if (this.moderation?.restricted(p.uid)) return '账号已受限，不能进入新牌局'
-    if (this.seats.occupied(p.uid,p)) return '此账号已在房间内，重新登录可接手原座'
+    if (this.seats.occupied(p.uid,p)) return '此账号已在房间内，请先确认接管原座'
     if (this.queues.some(q=>[...q.waiting].some(m=>m.uid===p.uid))) return '此账号已在匹配中'
   }
 

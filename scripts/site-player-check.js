@@ -80,6 +80,7 @@ async function mock({ctx,viewport=desktop,items=[],state=mode(),room='',blocked=
           f.lobby()
         }
       }
+      if (msg.type==='ping') f.send({type:'pong'})
       if (msg.type==='siteSync') f.push()
     })
   })

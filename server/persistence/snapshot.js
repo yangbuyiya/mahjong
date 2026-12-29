@@ -25,7 +25,7 @@ export function snapshot(room,now) {
     if (bot) return {name,memberId,bot,filler}
     if (!p.tokenHash) throw new Error('缺少座位凭据摘要')
     return {
-      name,memberId,bot:false,uid:p.uid,tokenHash:p.tokenHash,
+      name,memberId,bot:false,uid:p.uid,tokenHash:p.tokenHash,controller:p.controller,
       nextReady:!!p.nextReady,trustee:!!p.trustee,
       trusteeDelay:p.trustee ? remaining(p.trusteeAt,now) : null,
     }

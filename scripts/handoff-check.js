@@ -15,13 +15,22 @@ const account='[data-do=account]'
 let browser, url
 
 async function open(width,height,skin) {
-  const page=await browser.newPage({viewport:{width,height},hasTouch:true,isMobile:width<1000})
+  const context=await browser.newContext({viewport:{width,height},hasTouch:true,isMobile:width<1000})
+  const page=await context.newPage()
   page.setDefaultTimeout(15000)
   page.on('pageerror',e=>errors.push(e.message))
   page.on('websocket',socket=>socket.on('framereceived',({payload})=>{
     const s=JSON.parse(payload)
     if (s.type==='state') states.set(page,s)
   }))
+  await page.addInitScript(()=>{
+    window.WebSocket=class extends WebSocket {
+      constructor(...args) {
+        super(...args)
+        if (this.url.endsWith('/ws')) window.gameSocket=this
+      }
+    }
+  })
   await page.addInitScript(skin=>Object.assign(localStorage,
     {skin,variant:'sichuan',voice:'off',sound:'off',music:'off'}),skin)
   await page.goto(url)
@@ -58,6 +67,20 @@ async function switchDevice(from,to) {
   await from.tap('[data-do=log]')
   await from.waitForSelector('#modal[open] article')
   await login(to)
+  await to.waitForSelector('[data-takeover=yes]')
+  assert.equal(states.get(from).screen,'game')
+  assert.equal(states.get(to).screen,'lobby')
+  await to.tap('[data-takeover=no]')
+  await to.waitForSelector('#modal',{state:'hidden'})
+  await from.evaluate(()=>window.gameSocket.close())
+  await from.waitForSelector('#lost:not([hidden])')
+  await to.reload()
+  await to.waitForSelector('body[data-screen=lobby] #net.online')
+  assert.equal(await to.locator('#hand *,dialog[open]').count(),0)
+  await from.waitForSelector('body[data-screen=game] #lost[hidden]',{state:'attached'})
+  await to.tap(account)
+  await to.tap('[data-do=requestSeat]')
+  await to.tap('[data-takeover=yes]')
   await to.waitForSelector('body[data-screen=game] #hand .tile')
   await checkLobby(from)
   assert.match(await from.textContent('#notice'),/另一台设备/)
@@ -96,6 +119,16 @@ try {
   await guest.waitForSelector('#hand .tile')
   const guestHand=states.get(guest).game.hand
 
+  await guest.reload()
+  await guest.waitForSelector('#hand .tile')
+  assert.deepEqual(states.get(guest).game.hand,guestHand)
+  const fresh=await guest.context().newPage()
+  await fresh.goto(url)
+  await fresh.waitForSelector('body[data-screen=lobby] #net.online')
+  await fresh.close()
+  await desktop.evaluate(()=>sessionStorage.removeItem('session'))
+  await desktop.reload()
+  await desktop.waitForSelector('#hand .tile')
   await switchDevice(desktop,phone)
   await phone.tap('#controls [data-do=hint]')
   await phone.tap('#controls [data-do=exchange]')

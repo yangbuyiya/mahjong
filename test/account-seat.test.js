@@ -66,14 +66,18 @@ async function setup(t, dbPath = ':memory:', timings) {
     }
     const state = screen => next('state', s => s.screen === screen)
     await once(ws, 'open')
-    send('hello', { token, name, uid: 1 }) // Client-supplied UID must be ignored.
+    send('hello', { seatConfirm:true, token, name, uid: 1 }) // Client-supplied UID must be ignored.
+    const inbox = []
+    ws.on('message', data => inbox.push(JSON.parse(data)))
     const welcome = await next('welcome')
-    return { send, next, state, closed, welcome, token: welcome.token }
+    return { send, next, state, closed, welcome, token: welcome.token,
+      close: code => ws.close(code, 'test'),
+      find: (type, check = () => true) => inbox.filter(m => m.type === type && check(m)).at(-1) }
   }
   return { post, verify, connect, stop }
 }
 
-test('重启后手机仅靠新登录接回电脑的练习局，原浏览器凭据不能反抢', {timeout:15000}, async t => {
+test('重启后新登录可恢复无人控制的练习局，原浏览器凭据不能反抢', {timeout:15000}, async t => {
   const dir = mkdtempSync(join(tmpdir(), 'mahjong-seat-'))
   const file = join(dir,'game.sqlite')
   const launch = () => setup(t,file,{bot:30000,exchange:60000})
@@ -89,10 +93,9 @@ test('重启后手机仅靠新登录接回电脑的练习局，原浏览器凭�
     app = await launch()
     const session = await app.post('login',{email,password})
     const mobile = await app.connect(session.cookie)
-    const restored = await mobile.state('game')
-    assert.equal(mobile.welcome.restored,true)
     assert.equal(mobile.welcome.handoff,true)
     assert.notEqual(mobile.token,pc.token)
+    const restored = await mobile.state('game')
     assert.equal(restored.code,initial.code)
     assert.notEqual(restored.id,initial.id)
     assert.deepEqual(restored.game.hand,initial.game.hand)
@@ -149,9 +152,13 @@ test('同名账号和游客不可互用座位，个人信息只发本人，同�
   const anotherDevice = await post('login', { email: a.user.email, password })
   assert.notEqual(anotherDevice.cookie, a.cookie)
   const resumed = await connect(anotherDevice.cookie, host.token)
+  assert.equal(resumed.welcome.seatHeld,true)
+  assert.equal((await resumed.state('lobby')).game,undefined)
+  resumed.send('takeover',{action:'confirm',id:resumed.welcome.seatOffer.id})
+  const accepted=await resumed.next('welcome')
   assert.equal(await host.closed, 4002)
   assert.notEqual(resumed.token, host.token)
-  assert.equal(resumed.welcome.handoff,true)
+  assert.equal(accepted.handoff,true)
   const restored = await resumed.state('game')
   assert.equal(restored.id, states[0].id)
   assert.equal(restored.seat, 0)
@@ -165,21 +172,57 @@ test('同名账号和游客不可互用座位，个人信息只发本人，同�
   await resumed.next('pong')
 })
 
-test('无座位凭据的新登录自动接管，旧会话重连不反抢，账号不能跨玩法占两桌', {timeout:15000},async t=>{
+test('新登录不自动接管须确认，取消后原端断线也不上桌，并发确认只有一方成功', {timeout:15000},async t=>{
   const {verify,post,connect}=await setup(t)
   const email='switch@example.test'
   const first=await verify(email,'register')
   const pc=await connect(first.cookie)
   pc.send('practice')
   const original=await pc.state('game')
+  // 新设备登录：只提示，不接管，原端保持控制
   const phoneLogin=await post('login',{email,password})
   const phone=await connect(phoneLogin.cookie)
-  const hand=await phone.state('game')
-  assert.equal(await pc.closed,4002)
+  assert.equal(phone.welcome.seatHeld,true)
+  const lobby=await phone.state('lobby')
+  assert.equal(lobby.hand,undefined)
+  pc.send('ping')
+  await pc.next('pong')   // 原端保持控制，未被挤下线
+  // 取消确认并断开新端，原端随后掉线（保座窗口内座位保留）
+  phone.send('takeover',{action:'cancel',id:phone.welcome.seatOffer.id})
+  phone.send('takeover',{action:'confirm',id:phone.welcome.seatOffer.id})
+  assert.match((await phone.next('error')).message,/过期/)
+  phone.close(1000)
+  pc.close(1000)
+  await Promise.all([phone.closed,pc.closed])
+  const phone3=await connect(phoneLogin.cookie)
+  assert.equal(phone3.welcome.seatHeld,true)
+  assert.equal(phone3.welcome.seatOffer,undefined)
+  assert.equal((await phone3.state('lobby')).game,undefined)
+  phone3.send('takeover',{action:'request'})
+  const offer=await phone3.next('seatOffer')
+  phone3.send('takeover',{action:'confirm',id:offer.id})
+  await phone3.next('welcome', m => m.handoff === true)
+  const hand=await phone3.state('game')
   assert.equal(hand.id,original.id)
-  assert.equal(hand.deadline,original.deadline)
   assert.deepEqual(hand.game.hand,original.game.hand)
-  assert.notEqual(phone.token,pc.token)
+  // 并发确认：同一授权至多成功一次，另一方收到错误
+  const takeoverLogin=await post('login',{email,password})
+  const d1=await connect(takeoverLogin.cookie)
+  const d2=await connect(takeoverLogin.cookie)
+  assert.equal(d1.welcome.seatHeld,true)
+  assert.equal(d2.welcome.seatHeld,true)
+  d2.send('takeover',{action:'request'})
+  const secondOffer=await d2.next('seatOffer')
+  d1.send('takeover',{action:'confirm',id:d1.welcome.seatOffer.id})
+  d2.send('takeover',{action:'confirm',id:secondOffer.id})
+  await Promise.all([d1,d2].map(async c=>{c.send('ping');await c.next('pong')}))
+  assert.equal([d1,d2].filter(c=>c.find('welcome',m=>m.handoff)).length,1)
+  const winnerConn=[d1,d2].find(c=>c.find('welcome', m=>m.handoff===true))
+  const winMsg=winnerConn?.find('welcome', m=>m.handoff===true)
+  assert.ok(winMsg,'并发确认应恰有一方成功')
+  assert.ok([d1,d2].some(c=>c.find('error')),'另一方应收到错误')
+  assert.equal(await phone3.closed,4002)   // 并发赢家挤掉先前的确认端
+  // 旧凭据与旧会话都不能反抢
   for (const cookie of [first.cookie,phoneLogin.cookie]) {
     const stale=await connect(cookie,pc.token)
     await stale.state('lobby')
@@ -188,9 +231,9 @@ test('无座位凭据的新登录自动接管，旧会话重连不反抢，账�
       assert.match((await stale.next('error')).message,/账号已在房间/)
     }
   }
-  const refreshed=await connect(phoneLogin.cookie,phone.token)
-  assert.equal(await phone.closed,4001)
-  assert.equal(refreshed.token,phone.token)
+  // 同页刷新保留座位
+  const refreshed=await connect(takeoverLogin.cookie,winMsg.token)
+  assert.equal(refreshed.token,winMsg.token)
   assert.equal((await refreshed.state('game')).code,hand.code)
   refreshed.send('leave',{screen:'game',code:hand.code,round:hand.round})
   await refreshed.state('lobby')

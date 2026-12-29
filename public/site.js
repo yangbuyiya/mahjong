@@ -177,10 +177,7 @@ export function createSite(sync, modeChanged, entriesChanged) {
     clearTimeout(recover)
     recover=setTimeout(resync,5000)
   }
-  document.addEventListener('visibilitychange',()=>{
-    if (!document.hidden && seq>=0) resync()
-    refresh()
-  })
+  document.addEventListener('visibilitychange',refresh)
   function receive(site,first=false) {
     if (!connected || !site || site.seq<seq || (site.seq===seq && !batch)) return
     const {parts=1,part=0}=site
@@ -217,6 +214,7 @@ export function createSite(sync, modeChanged, entriesChanged) {
   }
   return {
     receive,
+    resync() { if (seq>=0) resync() },
     get phase(){return mode.phase},
     welcome(site) {
       connected=true

@@ -16,30 +16,55 @@ self.addEventListener('install', event => {
   event.waitUntil(warmBootstrap().catch(() => {}))
 })
 
-self.addEventListener('activate', event => {
-  event.waitUntil((async () => {
-    // 只回收本应用失去引用的旧缓存，不动其他站点数据。
-    for (const name of await caches.keys()) {
-      if (name.startsWith('chuanxiang-') && name !== CACHE) await caches.delete(name)
-    }
+// 标签页和独立窗口共享缓存。无法确认的窗口一律按忙碌处理。
+self.addEventListener('message',event=>{
+  if (event.data!=='player-idle' || !event.ports[0]) return
+  event.waitUntil((async()=>{
+    const clients=await self.clients.matchAll({type:'window',includeUncontrolled:true})
+    const peers=clients.filter(c=>c.id!==event.source.id && new URL(c.url).pathname==='/')
+    const replies=await Promise.all(peers.map(peer=>new Promise(resolve=>{
+      const {port1,port2}=new MessageChannel()
+      const finish=value=>{clearTimeout(timer);port1.close();resolve(value)}
+      const timer=setTimeout(()=>finish(false),1500)
+      port1.onmessage=e=>finish(e.data===true)
+      peer.postMessage('player-idle',[port2])
+    })))
+    event.ports[0].postMessage(replies.every(Boolean))
   })())
 })
 
 // 启动集预热：从发布探测读取 bootstrap 标记，逐个请求并入缓存。
 async function warmBootstrap() {
+  const cache = await caches.open(CACHE)
+  if (await cache.match(HOME)) return
   const res = await fetch('/release.json', { cache: 'no-store' })
   if (!res.ok) return
   const release = await res.json()
-  const paths = release.files?.filter(f => f.bootstrap).map(f => f.path) ?? []
-  const cache = await caches.open(CACHE)
-  for (const path of paths) {
-    if (path === HOME) continue // 首页副本统一由导航处理写入
-    if (await cache.match(path)) continue
-    try {
-      const fresh = await fetch(path)
-      if (storable(fresh)) await cache.put(path, fresh.clone())
-    } catch {}
+  const home = await fetch(HOME)
+  if (!storable(home)) return
+  const html=await home.text()
+  if (!html.includes('content="'+release.revision+'"')) return
+  for (const file of release.files) {
+    if (!file.bootstrap || file.path===HOME) continue
+    const url=new URL(file.path,self.location.origin)
+    if (url.origin!==self.location.origin || url.pathname!==file.path ||
+        EXCLUDED.some(re=>re.test(file.path))) return
+    const fresh=await fetch(file.path)
+    if (!storable(fresh) || !await matches(fresh,file.sha256)) return
+    await cache.put(file.path,fresh)
   }
+  // 只在完整启动集就绪后发布首页。公开摘要与首页一并保存，重启后仍能核验。
+  const headers=new Headers(home.headers)
+  headers.delete('content-encoding')
+  headers.delete('content-length')
+  headers.set('x-player-files',encodeURIComponent(JSON.stringify(Object.fromEntries(
+    release.files.map(f=>[f.path,f.sha256])))))
+  await cache.put(HOME,new Response(html,{headers}))
+}
+
+async function matches(response,expected) {
+  const digest=await crypto.subtle.digest('SHA-256',await response.clone().arrayBuffer())
+  return [...new Uint8Array(digest)].map(b=>b.toString(16).padStart(2,'0')).join('')===expected
 }
 
 // 只信同源、完整、可缓存的响应：部分内容、重定向产物与私有/禁存标记不入库。
@@ -57,37 +82,48 @@ self.addEventListener('fetch', event => {
   if (url.searchParams.has('retry')) return // 手动重试强制在线
   if (request.headers.has('range')) return // 媒体分段直达网络，不把部分响应当完整文件
   if (EXCLUDED.some(re => re.test(url.pathname))) return
+  if (request.headers.has('authorization') || (request.referrer && new URL(request.referrer).pathname.startsWith('/admin'))) return
 
   if (request.mode === 'navigate') {
-    // 邀请参数交给页面；缓存键是不含参数的公开首页或各自的公开页面。
-    const key = url.pathname === '/' ? HOME : url.pathname
-    event.respondWith(networkFirst(request, key))
+    // 首页与资源目录一起切换，避免新首页引用上一版的脚本。邀请参数仍由页面处理。
+    if (url.pathname===HOME) event.respondWith(playerHome(request))
     return
   }
   // 未知路径透传，由服务端原样应答，绝不返回游戏首页。
-  if (!/\.[a-z0-9]+$/i.test(url.pathname)) return
+  if (url.search || !/\.[a-z0-9]+$/i.test(url.pathname)) return
   event.respondWith(cacheFirst(request, url.pathname))
 })
 
-async function networkFirst(request, key) {
-  const cache = await caches.open(CACHE)
+async function playerHome(request) {
   try {
-    const fresh = await fetch(request)
-    if (storable(fresh)) cache.put(key, fresh.clone()).catch(() => {})
-    return fresh
-  } catch {
-    const hit = await cache.match(key)
+    const hit=await (await caches.open(CACHE)).match(HOME)
     if (hit) return hit
-    // 无缓存且首次离线：交给平台显示网络错误，不伪造可玩状态。
-    throw new Error('offline')
-  }
+  } catch {}
+  return fetch(request)
 }
 
 async function cacheFirst(request, key) {
-  const cache = await caches.open(CACHE)
-  const hit = await cache.match(key)
-  if (hit) return hit
+  let cache,expected
+  try {
+    cache=await caches.open(CACHE)
+    const home=await cache.match(HOME)
+    const index=home?.headers.get('x-player-files')
+    if (!index) return fetch(request)
+    expected=JSON.parse(decodeURIComponent(index))[key]
+    if (!expected) return fetch(request)
+    const current=home.headers.get('x-player-cache')
+    if (current) cache=await caches.open(current)
+    const hit=await cache.match(key)
+    if (hit) return hit
+  } catch { return fetch(request) }
   const fresh = await fetch(request)
-  if (storable(fresh)) cache.put(key, fresh.clone()).catch(() => {})
+  if (storable(fresh)) {
+    if (!await matches(fresh,expected)) {
+      // 新上线的脚本不能在旧牌局中执行，交给已有的模块降级及重试入口。
+      if (key.endsWith('.js')) return new Response(null,{status:503})
+      return fresh
+    }
+    await cache.put(key,fresh.clone()).catch(()=>{})
+  }
   return fresh
 }
