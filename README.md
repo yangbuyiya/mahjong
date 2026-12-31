@@ -19,6 +19,10 @@
   <a href="docs/deployment.md">公网部署</a>
 </p>
 
+<p align="center"><strong>川湘麻将宣传片《就等你了》</strong> · 普通话原声 · 48 秒（点按喇叭开启声音）</p>
+
+https://github.com/user-attachments/assets/9a9716ec-3f42-460c-aa68-40d138bfe809
+
 > **v2.0.6 开发版 · PWA 桌面应用**<br>
 > 在大厅点[添加到桌面](docs/getting-started.md#添加到桌面)，以后可从图标直接进入。仍可从浏览器和邀请链接开玩，对局需要联网。大厅角落显示运行版本，空闲时自动更新。换设备接管正在进行的牌局需要确认。参阅[升级和回退说明](docs/deployment-2.0.6.md)。
 
